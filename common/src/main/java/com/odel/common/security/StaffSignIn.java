@@ -6,7 +6,7 @@ import java.util.Optional;
 /**
  * How a university's staff prove who they are before the authenticator two-step (chosen per university by the provider).
  * Accounts are tied to the work email, not to the method, so a university can change method and keep its staff.
- * The provider console itself always uses Google.
+ * The provider console itself is not one of these: its platform team signs in with email and password (28 Nov 2026).
  */
 public enum StaffSignIn {
     GOOGLE("Google Workspace", "Google work account", "Google"),

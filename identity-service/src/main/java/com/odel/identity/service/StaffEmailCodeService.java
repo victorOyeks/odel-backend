@@ -248,7 +248,7 @@ public class StaffEmailCodeService {
         UUID id = TenantContext.current();
         if (TenantContext.NONE.equals(id)) throw new ApiException(HttpStatus.NOT_FOUND, "unknown_host", "We could not find this university's portal.");
         TenantInfo t = tenants.fresh(id);
-        if (t.isPlatform()) throw new ApiException(HttpStatus.CONFLICT, "wrong_method", "The provider console signs in with Google.");
+        if (t.isPlatform()) throw new ApiException(HttpStatus.CONFLICT, "wrong_method", "The provider console signs in with your email and password.");
         if ("SUSPENDED".equals(t.status())) throw new ApiException(HttpStatus.FORBIDDEN, "university_suspended",
                 t.name() + "'s portal is paused, so nobody can sign in at the moment. Contact the ODeL office for help.");
         if (t.method() != StaffSignIn.EMAIL_CODE) throw new ApiException(HttpStatus.CONFLICT, "wrong_method",

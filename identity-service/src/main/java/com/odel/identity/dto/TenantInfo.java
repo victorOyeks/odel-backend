@@ -9,7 +9,10 @@ public record TenantInfo(UUID id, String kind, String slug, String name, String 
                          String status, String primaryColor, String accentColor, String logoUrl) {
     public boolean isPlatform() { return "PLATFORM".equals(kind); }
 
-    /** The provider console always signs in with Google; a university uses the method the provider chose. */
+    /**
+     * A university's staff sign-in method (the one the provider chose). The provider console signs in with email and
+     * password instead (ConsoleAuthService); SignInService refuses Google and Microsoft there before reading this.
+     */
     public StaffSignIn method() {
         return isPlatform() ? StaffSignIn.GOOGLE : StaffSignIn.orGoogle(staffSignIn);
     }

@@ -28,6 +28,20 @@ public class DevEmailsController {
     @GetMapping("/api/v1/dev/emails")
     public List<Map<String, Object>> emails(CurrentUserArg.Holder cu, @RequestParam(required = false) String to) {
         Access.require(cu.user(), Role.SUPER_ADMIN);
+        return list(to);
+    }
+
+    /**
+     * The same list for the local journey tests, which must read the provider admin's own "Set your password" code before
+     * anyone can sign in to the console. /internal/** needs the internal key and is never routed by the gateway (services
+     * listen on 127.0.0.1), so it is not reachable from the internet; and only with the dev sign-in stand-in on.
+     */
+    @GetMapping("/internal/dev/emails")
+    public List<Map<String, Object>> internalEmails(@RequestParam String to) {
+        return list(to);
+    }
+
+    private List<Map<String, Object>> list(String to) {
         if (to != null && !to.isBlank()) {
             return jdbc.queryForList("""
                     select created_at, tenant_id, to_address, subject, status, last_error, body,
