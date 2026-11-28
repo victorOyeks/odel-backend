@@ -188,18 +188,9 @@ class RegistrationJourneyTest {
 
     @BeforeAll
     void setUp() throws Exception {
-        chuka = new Browser(gw, console);
-        String chukaEmail = Optional.ofNullable(System.getenv("ODEL_E2E_PROVIDER_EMAIL")).orElse("chuka.obi@odel.dev");
-        chuka.googleSignIn(chukaEmail);
-        String stage = chuka.get("/api/v1/session").json().get("stage").asText();
-        if (stage.equals("MFA_SETUP")) {
-            chuka = new Browser(gw, console);
-            firstSignIn(chuka, chukaEmail);
-        } else {
-            String secret = System.getenv("ODEL_E2E_PROVIDER_TOTP_SECRET");
-            Assumptions.assumeTrue(secret != null, "provider already has two-step; set ODEL_E2E_PROVIDER_TOTP_SECRET");
-            assertThat(chuka.post("/api/v1/auth/mfa/verify", Map.of("code", code(secret))).status()).isEqualTo(200);
-        }
+        // The console signs in with email and password, then the two-step (set by emailed code the first time).
+        ConsoleSignIn.Result provider = ConsoleSignIn.signIn(gw, console, this::code);
+        chuka = provider.browser();
         wesleyId = createUniversity("Wesley University", wesleySlug, wesleyDomain, "Ngozi Adebayo", ngozi);
         createUniversity("Crestfield University", crestSlug, crestDomain, "Yemi Adeoye", yemi);
         ngoziB = new Browser(gw, wesleyHost);

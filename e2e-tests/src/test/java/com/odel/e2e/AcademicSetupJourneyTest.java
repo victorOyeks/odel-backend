@@ -155,17 +155,10 @@ class AcademicSetupJourneyTest {
     @Test
     @Order(1)
     void providerCreatesTheUniversityAndTheAdminSeesAnEmptyChecklist() {
-        chuka = new Browser(gw, console);
-        String chukaEmail = Optional.ofNullable(System.getenv("ODEL_E2E_PROVIDER_EMAIL")).orElse("chuka.obi@odel.dev");
-        chuka.googleSignIn(chukaEmail);
-        if (chuka.get("/api/v1/session").json().get("stage").asText().equals("MFA_SETUP")) {
-            chuka = new Browser(gw, console);
-            chukaSecret = firstSignIn(chuka, chukaEmail);
-        } else {
-            chukaSecret = System.getenv("ODEL_E2E_PROVIDER_TOTP_SECRET");
-            Assumptions.assumeTrue(chukaSecret != null, "provider already has two-step; set ODEL_E2E_PROVIDER_TOTP_SECRET");
-            ok(chuka.post("/api/v1/auth/mfa/verify", Map.of("code", code(chukaSecret))), 200);
-        }
+        // The console signs in with email and password, then the two-step (set by emailed code the first time).
+        ConsoleSignIn.Result provider = ConsoleSignIn.signIn(gw, console, this::code);
+        chuka = provider.browser();
+        chukaSecret = provider.secret();
         ok(chuka.post("/api/v1/platform/tenants", university("Wesley University", "Wesley ODeL", slug, domain, "Ngozi Adebayo", ngozi)), 201);
 
         admin = new Browser(gw, host);
