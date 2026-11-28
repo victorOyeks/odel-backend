@@ -42,7 +42,8 @@ No session needed. Used by every page to brand itself before sign-in.
 }
 ```
 `staffSignIn` tells the staff sign-in page what to show: the Google button, the Microsoft button, or the work-email box.
-The console host is always `GOOGLE`.
+On the console host it is `PASSWORD` (the provider console signs in with email and password since 28 Nov 2026; see
+**Provider console sign-in** below).
 On the console host `tenant` is `{"name":"ODeL Platform", "primaryColor":"#1A2368", "accentColor":"#C27808", "logoUrl":null, …}`. Suspended university: `status` = `SUSPENDED`; the sign-in screen shows that the university's portal is paused and does not offer sign-in.
 
 ## Staff sign-in (D1 flow C, W-01 … W-06)
@@ -59,7 +60,9 @@ the university and changeable on its page (`staffSignIn`):
 Every method then needs the authenticator two-step (set-up on first sign-in, backup codes, trusted browser) exactly as
 below. The work email must be on the university's **staff email domain** (`staffEmailDomain`, formerly "Staff Google
 domain") and belong to a staff account there. Accounts are tied to the email, not the method: changing a university's
-method keeps every account, role, authenticator and backup code. The provider console signs in with Google only.
+method keeps every account, role, authenticator and backup code. The provider console does **not** use these: it signs in
+with email and password (next section); `/auth/google/start` and `/auth/microsoft/start` on the console answer
+`302 /sign-in?error=wrong_method`, and `/auth/email-code/*` answers `409 wrong_method` there.
 Students never use these endpoints.
 
 ### `GET /auth/google/start?returnTo=/staff` · `GET /auth/microsoft/start?returnTo=/staff`
@@ -122,6 +125,52 @@ an unknown address gets nothing. Every request is audited (`SIGN_IN_CODE_SENT`, 
   `400 wrong_code` (`attemptsLeft` 2, 1); the third wrong code → `400 new_code_sent` (`resendInSeconds`, `expiresInSeconds`)
   and a new email; `410 code_expired` ("That code has expired. Send a new one."); `410 expired` (flow gone or already used).
   After a right code the reason can be told: `403 suspended | no_role | not_linked` with the W-02 messages.
+
+## Provider console sign-in (platform team; owner's decision 28 Nov 2026)
+
+The console host only (elsewhere `404 unknown_host`). **Email and password, then the authenticator two-step exactly as
+staff** (`MFA_SETUP` with 8 backup codes the first time, `MFA_REQUIRED` with "Use a backup code instead" and "Trust this
+computer for 30 days", default off). Two-step is mandatory. Sessions as staff (30-minute idle). Google, Microsoft and the dev
+Google stand-in are not used on the console. No session needed for these calls (except the change); send the CSRF header.
+
+Passwords follow the students' rules (`GET /auth/console/password-rules` → the same body as students': at least 8
+characters with a letter and a number). Codes follow the students' code rules, kept per address: 6 digits, valid **15
+minutes**, a new one after **60 seconds**, **5 an hour**, **3 wrong tries** then a new code is sent automatically.
+
+- `POST /auth/console/sign-in` `{"email","password","returnTo":"/"}` → `200 {"next":"/auth/continue?next=%2F"}` with the
+  half-way session cookie (then W-04 or W-03, or straight in on a trusted browser; navigate to `next`).
+  `400 invalid` (`fields.email` / `fields.password`); `401 wrong_password` (`attemptsLeft`: "The email or password is not
+  right. 4 tries left before sign-in pauses for 15 minutes. First time here, or forgot your password? Choose Forgot password? to
+  set a new one."). **An unknown address, and a platform account with no password yet, get exactly this answer** (counted the
+  same way), so the page never tells who is on the team. The fifth wrong password → `423 locked` (`retryAt`,
+  `retryInSeconds`): sign-in is paused 15 minutes, even with the right password; setting a new password by code clears the
+  pause. After the right password: `403 suspended | no_role | not_linked`.
+- `POST /auth/console/password/start` `{"email"}` → `200 {"flowId","email","codeSent","expiresInSeconds":900,"resendInSeconds":60,"sendsLeftThisHour"}`.
+  **The same answer for every address**; only a platform account that may sign in is emailed (template
+  `console.password_code`, "Your ODeL console code: 123456"). `400 invalid`, `429 too_many_codes` / `resend_too_soon`.
+- `POST /auth/console/password/resend` `{"flowId"}` → the same; `410 expired` when the flow is gone (30 minutes).
+- `POST /auth/console/password/verify` `{"flowId","code"}` → `200 {"token","expiresInSeconds":1800}`; `400 wrong_code`
+  (`attemptsLeft`), `400 new_code_sent`, `410 code_expired`, `410 expired`; after a right code `403 suspended | no_role | not_linked`.
+- `POST /auth/console/password/complete` `{"token","password","confirmPassword","returnTo"}` → `200 {"next"}` with the
+  half-way session cookie: the password is saved, the pause cleared, **every other session of the person ends**, and the
+  two-step is always asked next (even on a trusted browser). **An existing authenticator is kept** (`MFA_REQUIRED`); an account
+  without one sets it up (`MFA_SETUP`). `400 weak_password` (`fields.password` / `fields.confirmPassword`); `410 expired`
+  (the token works once, 30 minutes). Emails `console.password_changed` ("… was set" / "… was reset").
+- `POST /me/console-password` (signed in on the console, platform role) `{"currentPassword","newPassword","confirmPassword"}`
+  → `200 {"otherSessionsEnded":1}`: every other session ends. `401 wrong_password` (`fields.currentPassword`, counts towards
+  the pause), `423 locked`, `400 weak_password` (`fields.newPassword` / `fields.confirmPassword`), `400 same_password`.
+  Emails `console.password_changed` ("… was changed").
+
+Existing platform accounts (created before 28 Nov 2026) have no password: they use **Set your password** once; their
+authenticator stays. New platform team members: there is no team screen yet; the first platform admin of an empty platform
+(`ODEL_BOOTSTRAP_SUPER_ADMIN_EMAIL`) is emailed `console.invitation` with a link to
+`/sign-in/password?invited=1&email=…` (set the password, then the authenticator set-up).
+
+Audited for the platform tenant (`/platform/audit?tenantId=00000000-0000-0000-0000-000000000001`): `SIGN_IN` ("Chuka Obi signed
+in (a password and a two-step code)"), `SIGN_IN_FAILED` (reason `wrong_password`, `no_password_yet`, `not_on_platform`, `paused`,
+`suspended`, `no_role`, `wrong_current_password`), `SIGN_IN_PAUSED`, `PASSWORD_CODE_SENT`, `PASSWORD_CODE_REFUSED` (an address
+that may not sign in; nothing emailed), `PASSWORD_CODE_FAILED`, `PASSWORD_SET`, `PASSWORD_RESET`, `PASSWORD_CHANGED`, plus the
+two-step lines (`MFA_SET_UP`, `MFA_FAILED`, `MFA_BACKUP_CODE_USED`).
 
 ### `GET /session`
 Does not reset the idle clock. `401` when there is no session.
@@ -260,9 +309,13 @@ all universities. A sign-in's summary names its method: "Ngozi Adebayo signed in
 
 When the API runs with profile `dev`:
 - `GET /public/context` says `devSignIn: true`, and `/auth/google/start` goes to a plain API page (`/api/v1/auth/dev/google`) asking for an email instead of Google;
-  `/auth/microsoft/start` goes to the same page labelled **Microsoft stand-in** (`/api/v1/auth/dev/microsoft`).
+  `/auth/microsoft/start` goes to the same page labelled **Microsoft stand-in** (`/api/v1/auth/dev/microsoft`). Universities only:
+  the console has no stand-in (it signs in with email and password).
+- `GET /internal/dev/emails?to=` on notification-service (port 9303, `X-Internal-Key`; never routed by the gateway) lists the
+  same emails without a session: the local journey tests read the provider's own "Set your password" code there, because
+  nobody can sign in to the console yet to read `/api/v1/dev/emails`.
 - `POST /api/v1/dev/staff-codes/expire` `{"tenantId","email"}` (platform admin) makes that address's live sign-in code expire now, for tests.
-- Seeded: provider `chuka.obi@odel.dev` (SUPER_ADMIN). After the provider creates Wesley (slug `wesley`, domain `wesleyuni.edu.ng`), `ngozi.adebayo@wesleyuni.edu.ng`.
+- Seeded: provider `chuka.obi@odel.dev` (SUPER_ADMIN, no console password until "Set your password"). After the provider creates Wesley (slug `wesley`, domain `wesleyuni.edu.ng`), `ngozi.adebayo@wesleyuni.edu.ng`.
 - `GET /api/v1/dev/totp?secret=…` returns the current authenticator code.
 - Emails are not sent; `GET /api/v1/dev/emails` lists the last 20.
 - Files are stored on local disk. Upload and logo URLs are **relative** (`/api/v1/dev/storage/logos/…?expires=…&sig=…`): PUT/GET them through the same `/api` proxy. In production they are absolute R2 URLs, so treat `uploadUrl` and `logoUrl` as opaque URLs that may be relative or absolute.
