@@ -90,6 +90,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Maven Central answers 429 when many builds download at once: at most three at a time.
+      max-parallel: 3
       matrix:
         service: ${{ fromJSON(needs.detect-changes.outputs.services) }}
     steps:
@@ -100,7 +102,16 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Build ${{ matrix.service }}
-        run: mvn -B -ntp -pl ${{ matrix.service }} -am package -DskipTests
+        # Retries a download Maven Central refuses (429/503) with a pause, and the whole build twice more if it still fails.
+        run: |
+          for i in 1 2 3; do
+            mvn -B -ntp -pl ${{ matrix.service }} -am package -DskipTests \
+              -Daether.transport.http.retryHandler.count=6 \
+              -Daether.transport.http.retryHandler.interval=10000 \
+              -Daether.transport.http.retryHandler.serviceUnavailable=429,503 && exit 0
+            echo "Build attempt $i failed; trying again in $((i*45))s"; sleep $((i*45))
+          done
+          exit 1
 
       # Ships the jar straight to the VPS over SSH; nothing needs to live in Actions artifact storage.
       - name: SCP jar to Dev VPS
@@ -125,8 +136,9 @@ jobs:
   deploy:
     needs: [detect-changes, build]
     runs-on: ubuntu-latest
-    # Deploy whatever built, even if some matrix jobs failed; the script reports the ones that did not ship.
-    if: ${{ !cancelled() && needs.detect-changes.outputs.services != '[]' }}
+    # All or nothing: deploy only when every service built. A failed build stops the whole run, so services never end up
+    # on different commits (jars a failed run staged on the box are tied to that commit and never deployed later).
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.detect-changes.outputs.services != '[]' }}
     steps:
       - name: Deploy via SSH
         timeout-minutes: 35
