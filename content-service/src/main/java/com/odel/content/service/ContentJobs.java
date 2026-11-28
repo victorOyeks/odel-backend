@@ -76,7 +76,9 @@ public class ContentJobs {
         for (Ref r : due("select id, tenant_id from items where kind in ('PDF', 'SLIDES', 'NOTES') and status = 'READY' and not pages_checked limit 20")) {
             if (TenantContext.runAs(r.tenantId(), () -> countPages(r.id()))) pages++;
         }
-        Timestamp retry = Timestamp.from(clock.instant().minus(Duration.ofMinutes(5)));
+        // Bunny's MP4 copy usually follows the stream within a minute or two: try a minute after the last check, not five
+        // (Bunny's "ready" notice counts as a check, so five minutes made every lecture wait at least that long for audio-only).
+        Timestamp retry = Timestamp.from(clock.instant().minus(Duration.ofMinutes(1)));
         for (Ref r : jdbc.query("select id, tenant_id from items where kind = 'VIDEO' and status = 'READY' and audio_status = 'PENDING' "
                         + "and (last_checked_at is null or last_checked_at <= ? or ? ) limit 5",
                 (rs, n) -> new Ref(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)), retry, props.fake())) {
