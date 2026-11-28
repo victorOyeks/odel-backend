@@ -3,6 +3,7 @@ package com.odel.content.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.TenantId;
 
 import java.time.Instant;
@@ -12,6 +13,9 @@ import java.util.UUID;
 /** One entry in a week: a video (Bunny Stream), an audio file, a PDF, slides or notes (storage), a link or a text page. */
 @Entity
 @Table(name = "items")
+// Only the columns a change touched are written: the background jobs (audio file, Bunny re-check, conversion) save the same row
+// while a lecturer renames or hides it, and writing every column let a job put the old title back (seen on dev, 28 Nov 2026).
+@DynamicUpdate
 @Getter
 @Setter
 public class Item {
