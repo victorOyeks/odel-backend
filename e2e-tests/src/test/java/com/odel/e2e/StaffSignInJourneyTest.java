@@ -132,20 +132,16 @@ class StaffSignInJourneyTest {
     @Test
     @Order(1)
     void providerAddsAUniversityForEachMethod() {
-        chuka = new Browser(gw, console);
-        String chukaEmail = Optional.ofNullable(System.getenv("ODEL_E2E_PROVIDER_EMAIL")).orElse("chuka.obi@odel.dev");
-        assertThat(chuka.googleSignIn(chukaEmail)).startsWith("/auth/continue?next=");
-        if (chuka.get("/api/v1/session").json().get("stage").asText().equals("MFA_SETUP")) {
-            chukaSecret = setUpTwoStep(chuka);
-        } else {
-            chukaSecret = System.getenv("ODEL_E2E_PROVIDER_TOTP_SECRET");
-            Assumptions.assumeTrue(chukaSecret != null, "provider already has two-step; set ODEL_E2E_PROVIDER_TOTP_SECRET");
-            ok(chuka.post("/api/v1/auth/mfa/verify", Map.of("code", code(chukaSecret))), 200);
-        }
-        // The console itself stays on Google; Microsoft and email codes are refused there.
+        // The console signs in with email and password, then the two-step (set by emailed code the first time).
+        ConsoleSignIn.Result provider = ConsoleSignIn.signIn(gw, console, this::code);
+        chuka = provider.browser();
+        chukaSecret = provider.secret();
+        String chukaEmail = ConsoleSignIn.EMAIL;
+        // The console signs in with email and password: Google, Microsoft and email codes are refused there.
         Browser consoleOther = new Browser(gw, console);
         assertThat(consoleOther.microsoftSignIn(chukaEmail)).isEqualTo("/sign-in?error=wrong_method");
-        assertThat(consoleOther.get("/api/v1/public/context").json().at("/tenant/staffSignIn").asText()).isEqualTo("GOOGLE");
+        assertThat(consoleOther.googleSignIn(chukaEmail)).isEqualTo("/sign-in?error=wrong_method");
+        assertThat(consoleOther.get("/api/v1/public/context").json().at("/tenant/staffSignIn").asText()).isEqualTo("PASSWORD");
 
         // Validation: an unknown method, a bad domain (reported under the name the client used).
         Map<String, Object> bad = university("Bad", "bad-" + run, "not a domain", "ZOHO", "x@" + eDomain);

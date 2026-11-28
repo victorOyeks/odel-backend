@@ -52,7 +52,8 @@ import java.util.UUID;
 
 /**
  * Staff sign-in (D1 flow C): the first step proves who the person is (Google, Microsoft or an emailed code, as the
- * university chose), then the authenticator two-step, then the role. Google and Microsoft call back to one central URL
+ * university chose), then the authenticator two-step, then the role. The provider console's first step is email and
+ * password instead ({@link ConsoleAuthService}); Google and Microsoft are refused there. Google and Microsoft call back to one central URL
  * each; we then hand the browser back to its university's host with a one-time code, so each university keeps its own
  * first-party session cookie. The emailed code ({@link StaffEmailCodeService}) runs on the university's host and opens
  * the session through {@link #openStaffSession}.
@@ -113,7 +114,9 @@ public class SignInService {
      */
     public String start(ResolvedHost host, String returnTo, StaffSignIn provider) {
         TenantInfo tenant = tenants.fresh(host.tenantId());
-        String signIn = tenant.isPlatform() ? "/sign-in" : "/staff/sign-in";
+        // The provider console signs in with email and password (ConsoleAuthService), never Google or Microsoft (28 Nov 2026).
+        if (tenant.isPlatform()) return "/sign-in?error=wrong_method";
+        String signIn = "/staff/sign-in";
         if (provider == StaffSignIn.EMAIL_CODE || tenant.method() != provider) return signIn + "?error=wrong_method";
         if (provider == StaffSignIn.MICROSOFT && !props.google().devStub() && !microsoft.configured()) {
             return signIn + "?error=method_unavailable";
@@ -163,6 +166,7 @@ public class SignInService {
         return TenantContext.runAs(s.tenantId(), () -> tx.execute(status -> {
             TenantInfo tenant = tenants.fresh(s.tenantId());
             String email = identity.email() == null ? "" : identity.email().toLowerCase();
+            if (tenant.isPlatform()) return fail(s, tenant, email, "wrong_method");
             if (!tenant.isPlatform() && "SUSPENDED".equals(tenant.status())) {
                 return fail(s, tenant, email, "university_suspended");
             }
@@ -232,17 +236,26 @@ public class SignInService {
      */
     public String openStaffSession(User user, UUID tenantId, String returnTo, StaffSignIn method,
                                    HttpServletRequest request, HttpServletResponse response) {
+        return openStaffSession(user, tenantId, returnTo, method.firstFactor(), true, request, response);
+    }
+
+    /**
+     * As above with the first step named for the audit line ("a password"). allowTrusted=false always asks for the two-step
+     * code, even on a trusted browser (after a password was set or reset by an emailed code).
+     */
+    public String openStaffSession(User user, UUID tenantId, String returnTo, String firstFactor, boolean allowTrusted,
+                                   HttpServletRequest request, HttpServletResponse response) {
         SessionData data = new SessionData();
         data.userId = user.getId();
         data.tenantId = tenantId;
         data.ip = RequestInfo.ip();
         data.userAgent = RequestInfo.userAgent();
-        data.firstFactor = method.firstFactor();
+        data.firstFactor = firstFactor;
         if (!user.mfaEnabled()) {
             data.stage = SessionData.Stage.MFA_SETUP;
-        } else if (trustedDevice(request, user)) {
+        } else if (allowTrusted && trustedDevice(request, user)) {
             chooseRoleStage(user, data);
-            signedIn(user, data, method.firstFactor() + " and a trusted browser");
+            signedIn(user, data, firstFactor + " and a trusted browser");
         } else {
             data.stage = SessionData.Stage.MFA_REQUIRED;
         }
