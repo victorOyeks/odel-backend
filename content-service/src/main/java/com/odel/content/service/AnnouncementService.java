@@ -125,7 +125,7 @@ public class AnnouncementService {
                     o.getCourseCode() + ": announcement \"" + a.getTitle() + "\" to " + audienceLabel(a).toLowerCase(Locale.ROOT), null, null));
         });
         Map<UUID, StudentRef> roster = peers.roster().stream().collect(Collectors.toMap(StudentRef::id, Function.identity(), (x, y) -> x));
-        String link = "/courses/" + o.getId() + "/announcements/" + a.getId();
+        String link = "/courses/" + o.getId() + "?tab=announcements"; // the course page's Announcements tab (the web has no page per announcement)
         String url = peers.portal() + link;
         var look = peers.look();
         List<Message> messages = new ArrayList<>();

@@ -83,7 +83,7 @@ public class Lifecycle {
         vars.put("courseCode", o.getCourseCode());
         vars.put("weekNumber", week);
         vars.put("reason", i.getFailureMessage() == null ? "" : i.getFailureMessage());
-        String link = "/staff/courses/" + o.getId() + "/content?week=" + i.getWeekId();
+        String link = "/staff/teaching/" + o.getId() + "/content?week=" + i.getWeekId(); // the content editor (/staff/courses is the catalogue)
         vars.put("contentUrl", peers.portal() + link);
         peers.send(new Message(i.getCreatedBy(), email, template, vars, link, peers.look()));
     }
