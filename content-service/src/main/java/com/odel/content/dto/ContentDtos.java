@@ -157,7 +157,8 @@ public final class ContentDtos {
 
     public record VideoWatch(UUID itemId, String title, int minutesWatched, int percentWatched, boolean done) {}
 
-    public record ProgressDetail(ProgressRow student, List<WeekDone> weeks, List<VideoWatch> videos) {}
+    /** T-07b: the row's fields at the top level (as the contract and the web read them: status, percent, …), plus weeks and videos. */
+    public record ProgressDetail(@com.fasterxml.jackson.annotation.JsonUnwrapped ProgressRow student, List<WeekDone> weeks, List<VideoWatch> videos) {}
 
     // ---- announcements
     public record AnnouncementView(UUID id, String title, String body, PersonRef author, Instant postedAt, String postedLabel, boolean edited,

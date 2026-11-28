@@ -570,6 +570,8 @@ class ContentJourneyTest {
 
         JsonNode detail = ok(belloB.get("/api/v1/content/offerings/" + csc201 + "/progress/" + adeolaId), 200);
         assertThat(detail.at("/weeks/1/done").asBoolean()).isTrue();
+        assertThat(detail.at("/studentId").asText()).as("the row's fields are at the top level").isEqualTo(adeolaId.toString());
+        assertThat(detail.at("/statusLabel").asText()).isNotBlank();
         assertThat(detail.at("/videos/0/title").asText()).isEqualTo("Lecture 5: Linked lists");
         assertThat(detail.at("/videos/0/minutesWatched").asInt()).isEqualTo(18);
         assertThat(error(belloB.get("/api/v1/content/offerings/" + csc201 + "/progress/" + chidiId), 404)).isEqualTo("not_found");
