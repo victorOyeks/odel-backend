@@ -129,92 +129,111 @@ jobs:
     if: ${{ !cancelled() && needs.detect-changes.outputs.services != '[]' }}
     steps:
       - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
+        timeout-minutes: 35
         env:
           CHANGED_SERVICES: ${{ needs.detect-changes.outputs.services }}
           DEPLOY_SHA: ${{ github.sha }}
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          envs: CHANGED_SERVICES,DEPLOY_SHA
-          command_timeout: 30m
-          # Restart order: tenant (the gateway and identity ask it about universities) → identity → academic → student → payment → registration → content → notification → gateway.
-          # Each service gets a health-checked restart with automatic rollback if it doesn't come back up.
-          script: |
-            set -e
-            changed=$(echo "$CHANGED_SERVICES" | tr -d '[]" ' | tr ',' '\n')
-            missing=""
-            echo "Changed services: $(echo $changed | tr '\n' ' ')"
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        # Restart order: tenant (the gateway and identity ask it about universities) → identity → academic → student → payment → registration → content → notification → gateway.
+        # Each service gets a health-checked restart with automatic rollback if it doesn't come back up.
+        # Bots flood the box's SSH (MaxStartups), so a connection may be reset before it starts: retry only when the
+        # connection itself failed (ssh exit 255), never after the script ran.
+        run: |
+          mkdir -p ~/.ssh
+          echo "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          {
+            printf 'export CHANGED_SERVICES=%q\n' "$CHANGED_SERVICES"
+            printf 'export DEPLOY_SHA=%q\n' "$DEPLOY_SHA"
+            cat <<'REMOTE'
+          set -e
+          changed=$(echo "$CHANGED_SERVICES" | tr -d '[]" ' | tr ',' '\n')
+          missing=""
+          echo "Changed services: $(echo $changed | tr '\n' ' ')"
 
-            declare -A health_urls
-            health_urls["api-gateway"]="http://127.0.0.1:9300/actuator/health"
-            health_urls["identity-service"]="http://127.0.0.1:9301/actuator/health"
-            health_urls["tenant-service"]="http://127.0.0.1:9302/actuator/health"
-            health_urls["notification-service"]="http://127.0.0.1:9303/actuator/health"
-            health_urls["academic-service"]="http://127.0.0.1:9304/actuator/health"
-            health_urls["student-service"]="http://127.0.0.1:9305/actuator/health"
-            health_urls["payment-service"]="http://127.0.0.1:9306/actuator/health"
-            health_urls["registration-service"]="http://127.0.0.1:9307/actuator/health"
-            health_urls["content-service"]="http://127.0.0.1:9308/actuator/health"
+          declare -A health_urls
+          health_urls["api-gateway"]="http://127.0.0.1:9300/actuator/health"
+          health_urls["identity-service"]="http://127.0.0.1:9301/actuator/health"
+          health_urls["tenant-service"]="http://127.0.0.1:9302/actuator/health"
+          health_urls["notification-service"]="http://127.0.0.1:9303/actuator/health"
+          health_urls["academic-service"]="http://127.0.0.1:9304/actuator/health"
+          health_urls["student-service"]="http://127.0.0.1:9305/actuator/health"
+          health_urls["payment-service"]="http://127.0.0.1:9306/actuator/health"
+          health_urls["registration-service"]="http://127.0.0.1:9307/actuator/health"
+          health_urls["content-service"]="http://127.0.0.1:9308/actuator/health"
 
-            ordered=(
-              tenant-service
-              identity-service
-              academic-service
-              student-service
-              payment-service
-              registration-service
-              content-service
-              notification-service
-              api-gateway
-            )
+          ordered=(
+            tenant-service
+            identity-service
+            academic-service
+            student-service
+            payment-service
+            registration-service
+            content-service
+            notification-service
+            api-gateway
+          )
 
-            for svc in "${ordered[@]}"; do
-              if ! echo "$changed" | grep -qx "$svc"; then
-                echo "  — $svc unchanged, skipping"
-                continue
-              fi
-              staged_sha=$(cat "/opt/odel-dev/$svc/app-new.sha" 2>/dev/null || echo none)
-              if [ ! -f "/opt/odel-dev/$svc/app-new.jar" ] || [ "$staged_sha" != "$DEPLOY_SHA" ]; then
-                if [ "$(cat "/opt/odel-dev/$svc/app.sha" 2>/dev/null)" = "$DEPLOY_SHA" ]; then
-                  # A rerun of failed jobs: this service already shipped from this commit on an earlier attempt.
-                  echo "  — $svc already running this commit, skipping"
-                  rm -f "/opt/odel-dev/$svc/app-new.jar" "/opt/odel-dev/$svc/app-new.sha"
-                  continue
-                fi
-                echo "  ✗ No JAR from this commit for $svc (staged: $staged_sha; its build job failed?) — leaving it as it is"
+          for svc in "${ordered[@]}"; do
+            if ! echo "$changed" | grep -qx "$svc"; then
+              echo "  — $svc unchanged, skipping"
+              continue
+            fi
+            staged_sha=$(cat "/opt/odel-dev/$svc/app-new.sha" 2>/dev/null || echo none)
+            if [ ! -f "/opt/odel-dev/$svc/app-new.jar" ] || [ "$staged_sha" != "$DEPLOY_SHA" ]; then
+              if [ "$(cat "/opt/odel-dev/$svc/app.sha" 2>/dev/null)" = "$DEPLOY_SHA" ]; then
+                # A rerun of failed jobs: this service already shipped from this commit on an earlier attempt.
+                echo "  — $svc already running this commit, skipping"
                 rm -f "/opt/odel-dev/$svc/app-new.jar" "/opt/odel-dev/$svc/app-new.sha"
-                missing="$missing $svc"
                 continue
               fi
-              rm -f "/opt/odel-dev/$svc/app-new.sha"
-              echo "→ Deploying $svc"
-              [ -f /opt/odel-dev/$svc/app.jar ] && cp /opt/odel-dev/$svc/app.jar /opt/odel-dev/$svc/app.jar.bak
-              mv /opt/odel-dev/$svc/app-new.jar /opt/odel-dev/$svc/app.jar
-              echo "$DEPLOY_SHA" > /opt/odel-dev/$svc/app.sha
-              sudo systemctl enable -q odel-$svc
-              sudo systemctl restart odel-$svc
-              ok=false
-              for i in $(seq 1 60); do
-                status=$(wget -qO- "${health_urls[$svc]}" 2>/dev/null | grep -o '"status":"UP"' || echo "")
-                if [ -n "$status" ]; then
-                  echo "  ✓ $svc healthy"
-                  ok=true
-                  break
-                fi
-                sleep 5
-              done
-              if [ "$ok" = "false" ]; then
-                echo "  ✗ $svc did not become healthy in 300s — rolling back"
-                [ -f /opt/odel-dev/$svc/app.jar.bak ] && cp /opt/odel-dev/$svc/app.jar.bak /opt/odel-dev/$svc/app.jar
-                sudo systemctl restart odel-$svc
-                exit 1
+              echo "  ✗ No JAR from this commit for $svc (staged: $staged_sha; its build job failed?) — leaving it as it is"
+              rm -f "/opt/odel-dev/$svc/app-new.jar" "/opt/odel-dev/$svc/app-new.sha"
+              missing="$missing $svc"
+              continue
+            fi
+            rm -f "/opt/odel-dev/$svc/app-new.sha"
+            echo "→ Deploying $svc"
+            [ -f /opt/odel-dev/$svc/app.jar ] && cp /opt/odel-dev/$svc/app.jar /opt/odel-dev/$svc/app.jar.bak
+            mv /opt/odel-dev/$svc/app-new.jar /opt/odel-dev/$svc/app.jar
+            echo "$DEPLOY_SHA" > /opt/odel-dev/$svc/app.sha
+            sudo systemctl enable -q odel-$svc
+            sudo systemctl restart odel-$svc
+            ok=false
+            for i in $(seq 1 60); do
+              status=$(wget -qO- "${health_urls[$svc]}" 2>/dev/null | grep -o '"status":"UP"' || echo "")
+              if [ -n "$status" ]; then
+                echo "  ✓ $svc healthy"
+                ok=true
+                break
               fi
-              rm -f /opt/odel-dev/$svc/app.jar.bak
+              sleep 5
             done
-            if [ -n "$missing" ]; then
-              echo "✗ Deployed everything that built, but these did not ship:$missing"
+            if [ "$ok" = "false" ]; then
+              echo "  ✗ $svc did not become healthy in 300s — rolling back"
+              [ -f /opt/odel-dev/$svc/app.jar.bak ] && cp /opt/odel-dev/$svc/app.jar.bak /opt/odel-dev/$svc/app.jar
+              sudo systemctl restart odel-$svc
               exit 1
             fi
-            echo "✓ Dev deployment complete"
+            rm -f /opt/odel-dev/$svc/app.jar.bak
+          done
+          if [ -n "$missing" ]; then
+            echo "✗ Deployed everything that built, but these did not ship:$missing"
+            exit 1
+          fi
+          echo "✓ Dev deployment complete"
+          REMOTE
+          } > remote.sh
+          for i in 1 2 3 4 5 6 7 8; do
+            set +e
+            ssh -i ~/.ssh/deploy_key -o ConnectTimeout=30 -o ServerAliveInterval=15 "$VPS_USER@$VPS_HOST" 'bash -s' < remote.sh
+            rc=$?
+            set -e
+            [ $rc -ne 255 ] && break
+            echo "SSH connection failed (attempt $i), retrying in $((i*10))s"; sleep $((i*10))
+          done
+          rm -f ~/.ssh/deploy_key remote.sh
+          exit $rc
