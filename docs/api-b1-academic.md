@@ -160,6 +160,8 @@ semester). Row checks: code shape, units, level, semester (`1`/`2`/`First`/`Seco
   (`coordinator` from Staffing for the current session; `students` from the students service, 0 until it answers).
 - `GET /academic/centres/{id}` → the centre with `"roomsList":[{"id","name":"Room 1","seats":30,"computers":30}]`.
 - `POST /academic/centres` `{"name","code","address","state","phone"}` → `201`. `PUT /academic/centres/{id}` same body.
+  B5: centres carry `"runsCbt":true|false` (the "Runs CBT" switch; `PUT` takes it, omitted = unchanged). Only centres that run CBT
+  take CBT sittings (cbt-service, `docs/api-b5-cbt.md`); internal `GET /internal/academic/cbt/centres` lists every centre with its rooms.
   Code: 2–6 letters/digits, unique (`409 code_taken`). Phone optional, Nigerian format (`0803 123 4567` or `+234…`). State one of the 36 states or FCT.
 - `POST /academic/centres/{id}/rooms` `{"name":"Room 1","seats":30,"computers":30}` → `201` room. `PUT /academic/rooms/{id}`; `DELETE /academic/rooms/{id}` → `204`.
   Seats 1–2000; computers 0–seats ("A room cannot have more computers than seats."). Room names unique within the centre.

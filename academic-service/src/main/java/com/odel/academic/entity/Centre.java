@@ -23,6 +23,8 @@ public class Centre {
     private String address;
     private String state;
     private String phone;
+    /** B5: CBT sittings may be held in this centre's rooms. */
+    private boolean runsCbt;
     private Instant createdAt;
     private Instant updatedAt;
 }

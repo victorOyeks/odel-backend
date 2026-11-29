@@ -72,7 +72,7 @@ public class CentreService {
         Coordinator coordinator = co == null ? null : new Coordinator(co, Optional.ofNullable(staff.get(co)).map(Staff::fullName).orElse("Former staff member"));
         return new CentreView(c.getId(), c.getName(), c.getCode(), c.getAddress(), c.getState(), c.getPhone(), coordinator, rs.size(),
                 rs.stream().mapToInt(Room::getSeats).sum(), rs.stream().mapToInt(Room::getComputers).sum(), students.atCentre(c.getId()),
-                withRooms ? rs.stream().map(r -> new RoomView(r.getId(), r.getName(), r.getSeats(), r.getComputers())).toList() : null);
+                withRooms ? rs.stream().map(r -> new RoomView(r.getId(), r.getName(), r.getSeats(), r.getComputers())).toList() : null, c.isRunsCbt());
     }
 
     static Map<String, String> checkCentre(CentreIn in) {
@@ -98,10 +98,12 @@ public class CentreService {
         c.setAddress(Codes.blank(in.address()) ? null : in.address().trim());
         c.setState(Codes.blank(in.state()) ? null : STATES.stream().filter(s -> s.equalsIgnoreCase(in.state().trim())).findFirst().orElse(null));
         c.setPhone(Codes.blank(in.phone()) ? null : in.phone().trim());
+        boolean cbtChanged = in.runsCbt() != null && in.runsCbt() != c.isRunsCbt();
+        if (in.runsCbt() != null) c.setRunsCbt(in.runsCbt());
         c.setUpdatedAt(clock.instant());
         centres.saveAndFlush(c);
         audit.record(new AuditService.Entry(TenantContext.require(), actor, id == null ? "CENTRE_CREATED" : "CENTRE_UPDATED", "centre", c.getId(),
-                (id == null ? "Added the study centre " : "Edited the study centre ") + name, null, null));
+                (id == null ? "Added the study centre " : "Edited the study centre ") + name + (cbtChanged ? " · Runs CBT: " + (c.isRunsCbt() ? "on" : "off") : ""), null, null));
         return get(c.getId());
     }
 
@@ -147,6 +149,15 @@ public class CentreService {
         Centre c = centres.findById(r.getCentreId()).orElseThrow();
         rooms.delete(r);
         audit.record(new AuditService.Entry(TenantContext.require(), actor, "ROOM_DELETED", "room", roomId, "Removed " + r.getName() + " from " + c.getName(), null, null));
+    }
+
+    /** Every centre with its "Runs CBT" switch and its rooms (cbt-service, B5). */
+    @Transactional(readOnly = true)
+    public CbtCentres cbtCentres() {
+        Map<UUID, List<Room>> byCentre = rooms.findAll().stream().collect(Collectors.groupingBy(Room::getCentreId));
+        return new CbtCentres(centres.sorted().stream().map(c -> new CbtCentre(c.getId(), c.getCode(), c.getName(), c.isRunsCbt(),
+                byCentre.getOrDefault(c.getId(), List.of()).stream().sorted(Comparator.comparing((Room r) -> r.getName().toLowerCase()))
+                        .map(r -> new CbtRoom(r.getId(), r.getName(), r.getSeats(), r.getComputers())).toList())).toList());
     }
 
     static ApiException conflict(String code, String message) {
