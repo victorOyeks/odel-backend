@@ -170,6 +170,7 @@ create table answer_events (
     answer       text,
     client_at    timestamptz,
     received_at  timestamptz   not null,
+    rejected     varchar(20),  -- refused (not on her paper, before the start, after her time): kept so the seq counts as received
     primary key (attempt_id, seq)
 );
 

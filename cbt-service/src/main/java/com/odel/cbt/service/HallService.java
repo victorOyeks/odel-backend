@@ -460,8 +460,10 @@ public class HallService {
             Instant ends = clock(st, c, a, now).endsAt();
             if (ends != null) hardEnd = ends.plusSeconds(LATE_EVENT_SECONDS);
         }
-        // what may be stored
+        // what may be stored; refusals that use up a seq (so the run 1..n stays unbroken) are kept with their reason
         List<SyncEvent> fresh = new ArrayList<>();
+        List<Rejected> consumed = new ArrayList<>();
+        Map<Integer, SyncEvent> bySeq = new HashMap<>();
         Set<Integer> seen = new HashSet<>();
         for (SyncEvent e : events) {
             if (e == null || e.seq() == null || e.seq() <= 0) {
@@ -470,19 +472,31 @@ public class HallService {
             }
             int seq = e.seq();
             if (!seen.add(seq)) continue;
+            bySeq.put(seq, e);
             if (a.submitted() || (a.getFinalSeq() != null && seq > a.getFinalSeq())) {
                 // after the end: replays of what is stored are acknowledged, anything new is refused
                 fresh.add(e);
                 continue;
             }
-            if (e.questionId() == null || e.questionId().isBlank() || e.questionId().length() > 100) { rejected.add(new Rejected(seq, "bad_question")); continue; }
-            if (onPaper != null && !onPaper.contains(e.questionId())) { rejected.add(new Rejected(seq, "not_on_paper")); continue; }
+            if (e.questionId() == null || e.questionId().isBlank() || e.questionId().length() > 100) { consumed.add(new Rejected(seq, "bad_question")); continue; }
+            if (onPaper != null && !onPaper.contains(e.questionId())) { consumed.add(new Rejected(seq, "not_on_paper")); continue; }
             String ans = e.answer() == null || e.answer().isNull() ? null : e.answer().toString();
-            if (ans != null && ans.length() > MAX_ANSWER) throw new ApiException(HttpStatus.BAD_REQUEST, "answer_too_long",
-                    "That answer is longer than 20,000 characters. Shorten it, then it will save.");
-            if (!st.started()) { rejected.add(new Rejected(seq, "not_started")); continue; }
-            if (hardEnd != null && e.at() != null && e.at().isAfter(hardEnd)) { rejected.add(new Rejected(seq, "after_time")); continue; }
+            if (ans != null && ans.length() > MAX_ANSWER) { consumed.add(new Rejected(seq, "answer_too_long")); continue; }
+            if (!st.started()) { consumed.add(new Rejected(seq, "not_started")); continue; }
+            if (hardEnd != null && e.at() != null && e.at().isAfter(hardEnd)) { consumed.add(new Rejected(seq, "after_time")); continue; }
             fresh.add(e);
+        }
+        if (!consumed.isEmpty()) {
+            List<SyncEvent> refused = new ArrayList<>();
+            Map<Integer, String> why = new HashMap<>();
+            for (Rejected r : consumed) {
+                SyncEvent e = bySeq.get(r.seq());
+                refused.add(new SyncEvent(e.seq(), e.questionId() == null ? "" : e.questionId().length() > 100 ? e.questionId().substring(0, 100) : e.questionId(),
+                        null, e.at()));
+                why.put(r.seq(), r.reason());
+            }
+            insertRefused(a.getId(), tenant, refused, why, now);
+            rejected.addAll(consumed);
         }
         if (!fresh.isEmpty()) {
             boolean closed = a.submitted();
@@ -561,6 +575,23 @@ public class HallService {
             ps.setArray(7, con.createArrayOf("timestamptz", at));
             return ps;
         }, (rs, n) -> rs.getInt(1));
+    }
+
+    void insertRefused(UUID attemptId, UUID tenant, List<SyncEvent> es, Map<Integer, String> why, Instant now) {
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement("""
+                    insert into answer_events (attempt_id, seq, tenant_id, question_id, answer, client_at, received_at, rejected)
+                    select ?, x.seq, ?, x.q, null, x.at, ?, x.r from unnest(?::int4[], ?::text[], ?::timestamptz[], ?::text[]) as x(seq, q, at, r)
+                    on conflict (attempt_id, seq) do nothing""");
+            ps.setObject(1, attemptId);
+            ps.setObject(2, tenant);
+            ps.setTimestamp(3, Timestamp.from(now));
+            ps.setArray(4, con.createArrayOf("int4", es.stream().map(SyncEvent::seq).toArray()));
+            ps.setArray(5, con.createArrayOf("text", es.stream().map(SyncEvent::questionId).toArray()));
+            ps.setArray(6, con.createArrayOf("timestamptz", es.stream().map(e -> e.at() == null ? null : Timestamp.from(e.at())).toArray()));
+            ps.setArray(7, con.createArrayOf("text", es.stream().map(e -> why.get(e.seq())).toArray()));
+            return ps;
+        });
     }
 
     void upsertAnswers(UUID attemptId, UUID tenant, Collection<SyncEvent> es, Instant now) {

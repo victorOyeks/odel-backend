@@ -238,8 +238,11 @@ exam-service unreachable → `503 paper_unavailable` "The exam paper could not b
 - After time is up the browser submits by itself (online or offline, E-28); offline it keeps the final batch and posts it when back.
 → `{"acked":[17,18,19],"ackedThrough":19,"missing":[],"serverTime","clock":Clock,"state":"WRITING","submitted":false,
 "receiptCode","message":null}`. A revoked token (moved, signed in elsewhere) → `401 token_revoked` "You signed in on another computer.
-Continue there, or sign in again here." Unknown token → `401 signed_out`. Answer bigger than 20,000 characters → `400 answer_too_long`.
-A question not on her paper → that event is refused in `rejected:[{"seq","reason"}]` (the rest are stored).
+Continue there, or sign in again here." Unknown token → `401 signed_out`. An event the server refuses is listed in `rejected:[{"seq","reason"}]` and the rest are stored:
+`not_on_paper`, `answer_too_long` (over 20,000 characters: the browser should stop the typing first), `not_started` (before the
+invigilator starts), `after_time` (time-stamped after her end + 60 s), `submitted` (after the final seq), `bad_question`, `bad_seq`. A
+refused seq still counts as received (it is kept with its reason), so the run 1…n is never held up by it; the browser drops refused
+events from its outbox like acknowledged ones.
 
 ### Clock
 `{"status":"WAITING|RUNNING|PAUSED|ENDED","startedAt","endsAt","endsAtLabel":"10:45 am","remainingSeconds":4380,"extraMinutes":15,
