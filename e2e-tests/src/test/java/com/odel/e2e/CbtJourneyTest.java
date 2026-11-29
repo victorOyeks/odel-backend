@@ -211,6 +211,15 @@ class CbtJourneyTest {
         return m;
     }
 
+    static Map<String, Object> flag(int seq, String q, boolean on, Instant at) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("seq", seq);
+        m.put("questionId", q);
+        m.put("flag", on);
+        m.put("at", at.toString());
+        return m;
+    }
+
     JsonNode sync(String who, List<Map<String, Object>> events, Integer lastSeq, boolean fin, Integer finalSeq) {
         Map<String, Object> b = new LinkedHashMap<>();
         b.put("events", events);
@@ -693,6 +702,31 @@ class CbtJourneyTest {
         assertThat(again2.get("answers")).hasSize(3);
         assertThat(again2.at("/answers/2/questionId").asText()).isEqualTo("q-o-8");
         assertThat(again2.at("/answers/0")).isEqualTo(atNew.at("/answers/0"));
+        assertThat(again2.get("flagged")).isEmpty();
+
+        // flags follow him too: flag/unflag are sequenced events like answers (out of order, replayed), the newest per question wins,
+        // a flagged question with no answer comes back as well, and flags never become answers
+        Instant tf = serverNow();
+        JsonNode f1 = sync("tunde", List.of(flag(5, "q-o-5", true, tf), flag(7, "q-o-6", false, tf)), 7, false, null);
+        assertThat(f1.get("acked").toString()).isEqualTo("[5,7]");
+        assertThat(f1.get("missing").toString()).isEqualTo("[\"6\"]");
+        JsonNode f2 = sync("tunde", List.of(flag(6, "q-o-6", true, tf), flag(8, "q-o-9", true, tf)), 8, false, null);
+        assertThat(f2.get("acked").toString()).isEqualTo("[6,8]");
+        assertThat(f2.get("rejected")).isEmpty();
+        assertThat(f2.get("ackedThrough").asInt()).isEqualTo(8);
+        assertThat(sync("tunde", List.of(flag(8, "q-o-9", false, tf)), 8, false, null).get("acked").toString()).as("a replayed seq changes nothing").isEqualTo("[8]");
+        JsonNode again3 = ok(hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
+        token.put("tunde", again3.get("token").asText());
+        assertThat(again3.get("lastSeq").asInt()).isEqualTo(8);
+        assertThat(again3.get("nextSeq").asInt()).isEqualTo(9);
+        assertThat(again3.get("answers")).hasSize(3);
+        assertThat(again3.get("flagged")).hasSize(2);
+        assertThat(again3.at("/flagged/0/questionId").asText()).isEqualTo("q-o-5");
+        assertThat(again3.at("/flagged/0/seq").asInt()).isEqualTo(5);
+        assertThat(again3.at("/flagged/1/questionId").asText()).as("flagged, not answered").isEqualTo("q-o-9");
+        assertThat(again3.at("/flagged/1/seq").asInt()).isEqualTo(8);
+        JsonNode tundeSeat = seat(ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting), 200), "A-15");
+        assertThat(tundeSeat.get("answered").asInt()).as("flags never count as answers").isEqualTo(3);
 
         // E-31: 15 minutes for Adeola
         String adeolaId = seat(moved, "A-14").get("candidateId").asText();
@@ -749,7 +783,7 @@ class CbtJourneyTest {
         List<Map<String, Object>> yemiOffline = List.of(ev(4, "q-o-4", "d", nine.plus(Duration.ofMinutes(70))), ev(5, "q-o-5", "d", nine.plus(Duration.ofMinutes(80))));
         // Tunde keeps writing online until his time is up
         clock(nine.plus(Duration.ofMinutes(90 + 7 + 4 + 2)).plusSeconds(30));
-        sync("tunde", List.of(ev(5, "q-o-7", "b", serverNow().minusSeconds(200))), 5, false, null);
+        sync("tunde", List.of(ev(9, "q-o-7", "b", serverNow().minusSeconds(200))), 9, false, null);
         JsonNode j = jobs();
         assertThat(j.get("timeUp").asInt()).isGreaterThanOrEqualTo(1);
         JsonNode cons = ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting), 200);
@@ -802,6 +836,10 @@ class CbtJourneyTest {
                 for (JsonNode a : s.get("answerList")) if (a.get("questionId").asText().equals("q-o-1")) assertThat(a.at("/optionIds/0").asText()).isEqualTo("d");
                 for (JsonNode a : s.get("answerList")) if (a.get("questionId").asText().equals("q-o-2")) assertThat(a.at("/optionIds/0").asText()).isEqualTo("d");
                 assertThat(s.get("kind").asText()).isEqualTo("ONLINE");
+            }
+            if (s.get("answers").asInt() == 4) {
+                // Tunde: his flags (q-o-5, q-o-9) are not handed over for marking; q-o-9 was flagged but never answered
+                assertThat(s.toString()).doesNotContain("flag").doesNotContain("q-o-9");
             }
             if (s.get("answers").asInt() == 5) {
                 assertThat(s.get("late").asBoolean()).isTrue();
