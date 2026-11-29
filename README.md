@@ -109,7 +109,16 @@ the announcement by bell and email, the item menu, copying last session's course
 Adeola is told and reminded 24 h and 30 min before, Join opens 10 minutes before, Meet's participant report is matched (a nickname matched,
 a guest dismissed, 20 minutes absent and corrected with a reason), the recording is copied to week 5, the next class moves to Friday;
 Google not connected or expired, the link failing, clashes, a cancelled class, joining after the end, no recording after 24 hours,
-attendance from a Zoom CSV, a pasted Zoom link and every refusal).
+attendance from a Zoom CSV, a pasted Zoom link and every refusal) and `ExamJourneyTest` (B5 exams, cbt-service stood in for by exam-service's dev
+endpoints: Kayode Ojo imports 120 CSC 201 questions and fixes 2 rows, reviews Dr Bello's question, locks the bank, sets 40 objective + 3 theory
+(answer 2) for 90 minutes, sees too few questions, previews two different papers and publishes; each candidate's paper is drawn once and
+Adeola's equals the preview's sample 1; submissions are marked at once, replays and a late batch are idempotent; Dr Bello marks the theory
+without names and completes marking; GST 201 is a paper exam, sealed until its print time, and Dr Grace Ige uploads an Excel score sheet,
+fixes a score above 70 and decides a missing student).
+
+Load test for exam-service (papers and submissions under 500 candidates with 30% offline bursts, no build step):
+`java scripts/load/ExamLoad.java --gateway http://localhost:9300 --host <university host> --exam <published CBT exam id> --candidates 500 --offline 0.3`
+(ExamJourneyTest prints a ready line). It replays every final submission at the end and fails unless each answer set is stored exactly once.
 
 ```bash
 ODEL_E2E_GATEWAY=http://localhost:9300 mvn -pl e2e-tests test -Dtest=PlatformBaseJourneyTest

@@ -869,5 +869,6 @@ class ExamJourneyTest {
         JsonNode open = ok(kayodeB.post("/api/v1/exam/banks/" + bankId + "/unlock", Map.of("reason", "Two questions need a correction before the make-up sitting.")), 200);
         assertThat(open.get("status").asText()).isEqualTo("OPEN");
         assertThat(error(kayodeB.post("/api/v1/exam/exams/" + examId + "/remind", Map.of()), 409)).isEqualTo("marking_complete");
+        System.out.println("Load test: java scripts/load/ExamLoad.java --gateway " + gw + " --host " + host + " --exam " + examId);
     }
 }
