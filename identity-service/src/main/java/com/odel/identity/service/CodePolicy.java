@@ -51,6 +51,15 @@ public final class CodePolicy {
 
     public record Check(CheckVerdict verdict, int attemptsLeft) {}
 
+    /**
+     * Checks a typed code: the dev code (dev profile only, {@link DevMasterCode}) is always right; otherwise its hash against
+     * the live one.
+     */
+    public static Check check(Stored stored, String typedHash, String typed, Instant now) {
+        if (DevMasterCode.matches(typed)) return new Check(CheckVerdict.OK, MAX_TRIES);
+        return check(stored, typedHash, now);
+    }
+
     /** Checks a typed code's hash against the live one. A third wrong try uses the code up. */
     public static Check check(Stored stored, String typedHash, Instant now) {
         if (stored == null || !now.isBefore(stored.expiresAt())) return new Check(CheckVerdict.EXPIRED, 0);

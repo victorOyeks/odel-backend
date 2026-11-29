@@ -117,7 +117,7 @@ public class StaffEmailCodeService {
         String email = flow.email();
         Instant now = clock.instant();
         Optional<CodePolicy.Stored> stored = code(tenant.id(), email);
-        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), hash(tenant.id(), email, typed), now);
+        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), hash(tenant.id(), email, typed), typed, now);
         switch (check.verdict()) {
             case OK -> {
                 redis.delete(CODE + key(tenant.id(), email));

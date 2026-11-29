@@ -118,6 +118,9 @@ ODEL_PAYSTACK_MODE=fake
 #   ODEL_BUNNY_API_KEY=...  ODEL_BUNNY_READ_ONLY_API_KEY=...  ODEL_BUNNY_TOKEN_KEY=...
 # Without them content-service uses the fake video host.
 ODEL_VIDEO_MODE=fake
+# Dev only: every sign-in code box (authenticator and emailed codes) also accepts this code, next to the real one.
+# identity-service refuses to start if it is set without the dev profile. Never set it in production.
+ODEL_DEV_MASTER_CODE=159753
 
 JAVA_OPTS=-Xms64m -Xmx320m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -XX:MaxDirectMemorySize=64m -XX:+UseSerialGC -Xss512k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom
 ENV

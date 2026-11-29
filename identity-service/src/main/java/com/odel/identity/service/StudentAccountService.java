@@ -166,7 +166,7 @@ public class StudentAccountService {
         TenantInfo tenant = tenants.get(me.getTenantId());
         Instant now = clock.instant();
         Optional<CodePolicy.Stored> stored = store.code(Purpose.EMAIL_CHANGE, me.getId());
-        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), StudentCodeStore.hash(me.getId(), code), now);
+        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), StudentCodeStore.hash(me.getId(), code), code, now);
         switch (check.verdict()) {
             case OK -> { }
             case WRONG -> {

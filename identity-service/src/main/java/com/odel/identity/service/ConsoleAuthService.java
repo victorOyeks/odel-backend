@@ -215,7 +215,7 @@ public class ConsoleAuthService {
         String email = flow.email();
         Instant now = clock.instant();
         Optional<CodePolicy.Stored> stored = code(email);
-        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), hash(email, typed), now);
+        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), hash(email, typed), typed, now);
         switch (check.verdict()) {
             case OK -> {
                 redis.delete(CODE + key(email));

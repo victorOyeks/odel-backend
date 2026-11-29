@@ -168,7 +168,7 @@ public class StudentAuthService {
         if (user.getStatus() == User.Status.SUSPENDED) throw suspended(tenant);
         Instant now = clock.instant();
         Optional<CodePolicy.Stored> stored = store.code(purpose, user.getId());
-        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), StudentCodeStore.hash(user.getId(), code), now);
+        CodePolicy.Check check = CodePolicy.check(stored.orElse(null), StudentCodeStore.hash(user.getId(), code), code, now);
         switch (check.verdict()) {
             case OK -> {
                 store.deleteCode(purpose, user.getId());
