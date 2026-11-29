@@ -15,6 +15,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `registration-service` | 9307 | Course registration per semester: window, compulsory / elective / carry-over courses, unit limits, the fee block (asks payment-service), PDF slip, late registration and course changes decided by the centre coordinator, the registrations report and rules (schema `registration`) |
 | `content-service` | 9308 | Teach and learn: a course per semester (offering), weeks that open on a date, ordered items (videos on Bunny Stream behind a `VideoGateway` with a fake for local work, documents in storage, slides and notes converted to PDF by LibreOffice, links, text pages), signed playback per quality with sizes and an audio-only file, progress per student, the lecturer's progress table, announcements, copying last session's course (schema `content`) |
 | `live-service` | 9309 | Live classes: the lecturer's Google connection, classes scheduled once or weekly with a Google Meet link (or a pasted Teams/Zoom/other link) behind a `MeetingProvider` with a fake for local work, clash check, reminders 24 h and 30 min before, Join from 10 minutes before, move/cancel told at once, attendance from Meet's participant report or the meeting's participant CSV matched by the matric number in the name, Meet recordings copied from Drive to Bunny into the course week (schema `live`) |
+| `exam-service` | 9310 | Exams: a question bank per course (topics, difficulty, single / several answers / true-false / theory with a marking guide, review, CSV or Excel import with a row report, the lock before the exam), exams per course and semester (CBT draw rules by topic and difficulty, a different paper per student drawn from a frozen snapshot, preview, publish; paper exams with a sealed question paper), objective answers marked on submission, theory marked anonymously by the lecturer, paper scores uploaded or typed with a row report, results per student for B6; papers and submissions for cbt-service (schema `exam`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
 
@@ -86,6 +87,10 @@ report, says when its recording appears, makes links fail or an account need rec
 Join, the jobs) and runs the jobs now. With `ODEL_LIVE_MODE=google` and `ODEL_GOOGLE_LIVE_CLIENT_ID` / `_SECRET` (environment only) it
 uses Google Calendar, Meet and Drive; Google's redirect URI is `https://<api host>/api/v1/live/google/callback`.
 
+Exams have no outside provider. cbt-service fetches each candidate's paper and hands the answers over on `/internal/exam/**`; in the
+dev profile the same calls are open at `/api/v1/dev/exam/{papers,submissions,absences}` (the journey and load tests use them), and
+`POST /api/v1/dev/exam/jobs/run` runs the "scripts ready" job now.
+
 Offline Maven (this machine cannot reach Maven Central): `.mvn/maven.config` lets Maven use what is in `~/.m2`; add `-o`.
 
 ## Tests
@@ -121,7 +126,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, live, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, exam, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |
@@ -142,5 +147,6 @@ them in order (tenant, identity, academic, student, payment, registration, conte
 - `docs/api-b2-registration.md`: B2 course registration (window, courses, slip, late and change requests, approvals, report, centre move).
 - `docs/api-b3-content.md`: B3 teach and learn (courses, weeks, items, uploads to Bunny Stream and storage, playback, progress, announcements, copy).
 - `docs/api-b4-live.md`: B4 live classes (Google connect, scheduling, reminders, move and cancel, Join, attendance, recordings).
+- `docs/api-b5-exam.md`: B5 exams (question banks, import, review and lock; exams, per-student papers, preview and publish; marking; paper scores; internal papers and submissions).
 - `docs/tech-stack.md`: what each technology is for.
 - Build plan: the "Build plan" tab of the presenter's guide (B0–B12).

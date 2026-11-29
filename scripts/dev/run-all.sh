@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p target/dev-logs
 docker compose exec -T postgres psql -U odel -d odel -q < docker/init-schemas.sql
-for svc in tenant-service identity-service academic-service student-service payment-service registration-service content-service live-service notification-service api-gateway; do
+for svc in tenant-service identity-service academic-service student-service payment-service registration-service content-service live-service exam-service notification-service api-gateway; do
   SPRING_PROFILES_ACTIVE=dev nohup java -Xmx256m -jar $svc/target/$svc.jar > target/dev-logs/$svc.log 2>&1 &
   echo $! > target/dev-logs/$svc.pid
   echo "started $svc (pid $!)"

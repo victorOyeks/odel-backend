@@ -63,6 +63,11 @@ spring:
           uri: http://${LIVE_HOST:127.0.0.1}:9309
           predicates:
             - Path=/api/v1/live/**,/api/v1/dev/live/**,/api-docs/live
+        # B5 exams: question banks, exams, marking, paper scores (cbt-service calls /internal/exam/**, never routed).
+        - id: exam-service
+          uri: http://${EXAM_HOST:127.0.0.1}:9310
+          predicates:
+            - Path=/api/v1/exam/**,/api/v1/dev/exam/**,/api-docs/exam
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -92,6 +97,8 @@ springdoc:
         url: /api-docs/content
       - name: live-service
         url: /api-docs/live
+      - name: exam-service
+        url: /api-docs/exam
 
 management:
   endpoints:
