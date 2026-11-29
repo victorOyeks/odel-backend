@@ -144,8 +144,8 @@ public class GoogleMeetingProvider implements MeetingProvider {
                     String reason = err.path("errors").path(0).path("reason").asText(err.path("status").asText(""));
                     if (!reason.isEmpty()) msg = msg + " (" + reason + ")";
                 } catch (Exception ignored) { }
-                String body = res.body() == null ? "" : res.body().replaceAll("\\s+", " ");
-                log.warn("Google {} {} answered {}: {}", method, url.replaceAll("\\?.*$", ""), res.statusCode(), body.length() > 600 ? body.substring(0, 600) : body);
+                String raw = res.body() == null ? "" : res.body().replaceAll("\\s+", " ");
+                log.warn("Google {} {} answered {}: {}", method, url.replaceAll("\\?.*$", ""), res.statusCode(), raw.length() > 600 ? raw.substring(0, 600) : raw);
                 throw new ProviderException("Google answered " + res.statusCode() + (msg.isEmpty() ? "" : ": " + msg));
             }
             return res.body() == null || res.body().isBlank() ? json.createObjectNode() : json.readTree(res.body());
