@@ -54,47 +54,67 @@ public class FakeExams {
         return exams.values().stream().filter(s -> s.semesterId().equals(semesterId)).map(FakeExams::info).toList();
     }
 
-    public Paper paper(UUID examId, UUID studentId, UUID attemptId) {
+    /** The paper in exam-service's shape (docs/api-b5-exam.md: paperId, version, checksum, sections, questions[].questionId, options[].id). */
+    public JsonNode paper(UUID examId, UUID studentId, int variant) {
         Spec s = exams.get(examId);
-        Random r = new Random(Objects.hash(examId, studentId));
+        Random r = new Random(Objects.hash(examId, studentId, variant));
         List<Integer> order = new ArrayList<>();
         for (int i = 1; i <= s.objective(); i++) order.add(i);
         Collections.shuffle(order, r);
         ObjectNode paper = json.createObjectNode();
-        paper.put("title", s.title());
-        paper.put("instructions", "Answer every question in Section A and the theory questions in Section B.");
         ArrayNode sections = paper.putArray("sections");
-        ObjectNode a = sections.addObject();
-        a.put("title", "Section A · Objective");
-        ArrayNode qa = a.putArray("questions");
+        sections.addObject().put("key", "A").put("title", "Section A · " + s.objective() + " objective questions").put("answerAll", true);
+        if (s.theory() > 0) sections.addObject().put("key", "B").put("title", "Section B · theory: answer all " + s.theory()).put("answerCount", s.theory());
+        ArrayNode qs = paper.putArray("questions");
         int n = 0;
         for (int q : order) {
-            ObjectNode node = qa.addObject();
-            node.put("id", "q-o-" + q);
+            ObjectNode node = qs.addObject();
+            node.put("questionId", "q-o-" + q);
             node.put("number", ++n);
-            node.put("type", q % 10 == 0 ? "TRUE_FALSE" : q % 7 == 0 ? "MULTIPLE" : "SINGLE");
-            node.put("text", "Objective question " + q + " of " + s.courseCode());
+            node.put("section", "A");
+            boolean tf = q % 10 == 0;
+            node.put("type", tf ? "TRUE_FALSE" : q % 7 == 0 ? "MULTIPLE" : "SINGLE");
             node.put("marks", 1);
+            node.put("text", "Objective question " + q + " of " + s.courseCode());
             ArrayNode opts = node.putArray("options");
-            List<String> letters = new ArrayList<>(q % 10 == 0 ? List.of("true", "false") : List.of("a", "b", "c", "d"));
-            Collections.shuffle(letters, r);
-            for (String l : letters) opts.addObject().put("id", l).put("text", "Option " + l.toUpperCase());
+            List<String> ids = new ArrayList<>(tf ? List.of("true", "false") : List.of("a", "b", "c", "d"));
+            Collections.shuffle(ids, r);
+            int l = 0;
+            for (String id : ids) opts.addObject().put("id", id).put("label", String.valueOf((char) ('A' + l++))).put("text", "Option " + id);
+            node.put("choose", q % 7 == 0 && !tf ? 2 : 1);
         }
-        if (s.theory() > 0) {
-            ObjectNode b = sections.addObject();
-            b.put("title", "Section B · Theory");
-            ArrayNode qb = b.putArray("questions");
-            for (int t = 1; t <= s.theory(); t++) {
-                ObjectNode node = qb.addObject();
-                node.put("id", "q-t-" + t);
-                node.put("number", ++n);
-                node.put("type", "THEORY");
-                node.put("text", "Theory question " + t + " of " + s.courseCode());
-                node.put("marks", 15);
-            }
+        for (int t = 1; t <= s.theory(); t++) {
+            ObjectNode node = qs.addObject();
+            node.put("questionId", "q-t-" + t);
+            node.put("number", ++n);
+            node.put("section", "B");
+            node.put("type", "THEORY");
+            node.put("marks", 15);
+            node.put("text", "Theory question " + t + " of " + s.courseCode());
+            node.putNull("choose");
         }
-        String text = paper.toString();
-        return new Paper("fake-" + examId + "-" + studentId, examId, "1", "sha256:" + sha(text), paper);
+        String checksum = sha(qs.toString());
+        ObjectNode out = json.createObjectNode();
+        out.put("paperId", UUID.nameUUIDFromBytes((examId + "|" + studentId + "|" + variant).getBytes(StandardCharsets.UTF_8)).toString());
+        out.put("examId", examId.toString());
+        out.put("studentId", studentId.toString());
+        out.put("variant", variant);
+        out.put("version", 1);
+        out.put("checksum", checksum);
+        out.put("durationMinutes", s.durationMinutes());
+        out.put("totalMarks", s.objective() + s.theory() * 15);
+        out.setAll(paper);
+        return out;
+    }
+
+    private final Map<UUID, Set<UUID>> absent = new ConcurrentHashMap<>();
+
+    public void absences(UUID examId, List<UUID> studentIds) {
+        absent.computeIfAbsent(examId, k -> ConcurrentHashMap.newKeySet()).addAll(studentIds);
+    }
+
+    public Set<UUID> absent(UUID examId) {
+        return absent.getOrDefault(examId, Set.of());
     }
 
     public void submit(Submission s) {
@@ -110,6 +130,7 @@ public class FakeExams {
             m.put("attemptId", s.attemptId());
             m.put("studentId", s.studentId());
             m.put("kind", s.kind());
+            m.put("reason", s.reason());
             m.put("late", s.late());
             m.put("answers", s.answers().size());
             m.put("calls", submissionCalls.getOrDefault(s.attemptId(), 0));

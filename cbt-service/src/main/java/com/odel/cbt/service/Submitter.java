@@ -108,11 +108,11 @@ public class Submitter {
     boolean handOver(UUID attemptId) {
         Attempt a = tx.execute(s -> attempts.findInTenant(attemptId).orElse(null));
         if (a == null || a.getHandoverStatus() != Attempt.Handover.PENDING) return false;
-        List<SubmittedAnswer> answers = jdbc.query("select question_id, answer, seq, answered_at from answers where attempt_id = ? order by question_id",
-                (rs, n) -> new SubmittedAnswer(rs.getString(1), parse(rs.getString(2)), rs.getInt(3),
-                        rs.getTimestamp(4) == null ? null : rs.getTimestamp(4).toInstant()), attemptId);
+        List<SubmittedAnswer> answers = jdbc.query("select question_id, answer, seq, answered_at from answers where attempt_id = ? and answer is not null order by question_id",
+                (rs, n) -> answer(rs.getString(1), parse(rs.getString(2)), rs.getInt(3), rs.getTimestamp(4) == null ? null : rs.getTimestamp(4).toInstant()), attemptId);
+        Attempt.SubmitKind kind = a.getSubmitKind() == null ? Attempt.SubmitKind.ONLINE : a.getSubmitKind();
         Submission sub = new Submission(a.getId(), a.getExamId(), a.getStudentId(), a.getPaperId(), a.getPaperVersion(), a.getSubmittedAt(),
-                a.getSubmitKind() == null ? "ONLINE" : a.getSubmitKind().name(), a.isSyncedLate(), answers);
+                reason(kind), kind.name(), a.isSyncedLate(), answers);
         String error = null;
         try {
             exams.submit(sub);
@@ -154,6 +154,33 @@ public class Submitter {
         v.put("questions", a.getQuestions());
         v.put("late", a.isSyncedLate() ? "Your computer sent the last answers after the exam ended, once it was back online. Nothing was lost." : "");
         notifier.toCandidates(List.of(c), "cbt.submitted", v, null, null);
+    }
+
+    /** exam-service's reason for each way an attempt ends. */
+    static String reason(Attempt.SubmitKind k) {
+        return switch (k) {
+            case ONLINE -> "SUBMITTED";
+            case TIME_UP -> "TIME_UP";
+            case ENDED_BY_STAFF -> "ENDED_BY_INVIGILATOR";
+            case LATE_SYNC, INCOMPLETE_SYNC -> "LATE_SYNC";
+        };
+    }
+
+    /** The browser's answer ({"optionIds":[…]} or {"text":"…"}) as exam-service takes it. */
+    static SubmittedAnswer answer(String questionId, JsonNode a, int seq, Instant at) {
+        List<String> ids = null;
+        String text = null;
+        if (a != null && a.isObject()) {
+            JsonNode o = a.has("optionIds") ? a.get("optionIds") : a.get("choice");
+            if (o != null && o.isArray()) {
+                ids = new ArrayList<>();
+                for (JsonNode x : o) ids.add(x.asText());
+            } else if (o != null && o.isTextual()) ids = List.of(o.asText());
+            if (a.hasNonNull("text")) text = a.get("text").asText();
+        } else if (a != null && a.isTextual()) {
+            text = a.asText();
+        }
+        return new SubmittedAnswer(questionId, ids, text, seq, at);
     }
 
     JsonNode parse(String s) {

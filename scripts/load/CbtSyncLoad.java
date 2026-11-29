@@ -78,7 +78,7 @@ public class CbtSyncLoad {
 
     record Event(int seq, String q, String choice, Instant at) {
         String json() {
-            return "{\"seq\":" + seq + ",\"questionId\":\"" + q + "\",\"answer\":{\"choice\":[\"" + choice + "\"]},\"at\":\"" + at + "\"}";
+            return "{\"seq\":" + seq + ",\"questionId\":\"" + q + "\",\"answer\":{\"optionIds\":[\"" + choice + "\"]},\"at\":\"" + at + "\"}";
         }
     }
 
@@ -135,7 +135,7 @@ public class CbtSyncLoad {
             token = str(in.body(), "token");
             Res paper = CbtSyncLoad.call("GET", "/api/v1/cbt/hall/paper", null, token);
             if (paper.status() != 200) throw new IllegalStateException(matric + " paper " + paper.status());
-            Matcher m = Pattern.compile("\"id\":\"(q-[^\"]+)\"").matcher(paper.body());
+            Matcher m = Pattern.compile("\"questionId\":\"([^\"]+)\"").matcher(paper.body());
             while (m.find()) questions.add(m.group(1));
             int dropAt = answers / 4 + r.nextInt(Math.max(1, answers / 4));
             long backAt = -1;

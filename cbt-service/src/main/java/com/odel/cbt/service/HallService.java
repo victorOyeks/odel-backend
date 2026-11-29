@@ -342,7 +342,10 @@ public class HallService {
         Instant now = clock.now();
         Attempt a = tx.execute(t -> byToken(token, false));
         if (a.getPaperJson() == null) {
-            Paper p = exams.paper(a.getExamId(), a.getStudentId(), a.getId());
+            // a make-up (an earlier attempt at this exam) gets a fresh draw
+            Integer earlier = jdbc.queryForObject("select count(*) from attempts where exam_id = ? and student_id = ? and id <> ? and created_at < ?",
+                    Integer.class, a.getExamId(), a.getStudentId(), a.getId(), Timestamp.from(a.getCreatedAt()));
+            Paper p = exams.paper(a.getExamId(), a.getStudentId(), a.getId(), earlier == null ? 0 : earlier);
             List<String> ids = questionIds(p.paper());
             String text;
             try {
@@ -401,7 +404,8 @@ public class HallService {
         n.fields().forEachRemaining(e -> {
             if (e.getKey().equals("questions") && e.getValue().isArray()) {
                 for (JsonNode q : e.getValue()) {
-                    if (q.hasNonNull("id")) out.add(q.get("id").asText());
+                    if (q.hasNonNull("questionId")) out.add(q.get("questionId").asText());
+                else if (q.hasNonNull("id")) out.add(q.get("id").asText());
                     collect(q, out);
                 }
             } else if (e.getValue().isContainerNode()) {

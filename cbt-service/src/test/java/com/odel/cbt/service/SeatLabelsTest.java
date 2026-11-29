@@ -27,13 +27,18 @@ class SeatLabelsTest {
         UUID exam = UUID.randomUUID();
         fake.add(new FakeExams.Spec(exam, UUID.randomUUID(), UUID.randomUUID(), "CSC 201", "Data Structures", UUID.randomUUID(), "CBT", 90, 40, 2, "Exam"));
         UUID adeola = UUID.randomUUID(), emeka = UUID.randomUUID();
-        var p1 = fake.paper(exam, adeola, UUID.randomUUID());
-        var p2 = fake.paper(exam, emeka, UUID.randomUUID());
-        assertThat(p1.checksum()).isNotEqualTo(p2.checksum());
-        assertThat(fake.paper(exam, adeola, UUID.randomUUID()).checksum()).isEqualTo(p1.checksum());
-        List<String> ids = HallService.questionIds(p1.paper());
+        var p1 = fake.paper(exam, adeola, 0);
+        var p2 = fake.paper(exam, emeka, 0);
+        assertThat(p1.get("checksum").asText()).isNotEqualTo(p2.get("checksum").asText());
+        assertThat(fake.paper(exam, adeola, 0).get("checksum").asText()).isEqualTo(p1.get("checksum").asText());
+        assertThat(fake.paper(exam, adeola, 1).get("checksum").asText()).as("a make-up draws again").isNotEqualTo(p1.get("checksum").asText());
+        List<String> ids = HallService.questionIds(p1);
         assertThat(ids).hasSize(42).doesNotHaveDuplicates().contains("q-o-1", "q-o-40", "q-t-1", "q-t-2");
-        assertThat(HallService.questionIds(p2.paper())).containsExactlyInAnyOrderElementsOf(ids).isNotEqualTo(ids);
-        assertThat(p1.paper().toString()).doesNotContain("correct");
+        assertThat(HallService.questionIds(p2)).containsExactlyInAnyOrderElementsOf(ids).isNotEqualTo(ids);
+        assertThat(p1.toString()).doesNotContain("correct");
+        // exam-service's own shape: questions[].questionId at the top, options with ids
+        assertThat(HallService.questionIds(new ObjectMapper().createObjectNode().set("questions", new ObjectMapper().createArrayNode()
+                .add(new ObjectMapper().createObjectNode().put("questionId", "x1").set("options", new ObjectMapper().createArrayNode()
+                        .add(new ObjectMapper().createObjectNode().put("id", "o3"))))))).containsExactly("x1");
     }
 }

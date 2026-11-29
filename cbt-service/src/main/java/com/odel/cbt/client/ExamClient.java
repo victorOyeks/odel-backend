@@ -1,5 +1,6 @@
 package com.odel.cbt.client;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.odel.cbt.config.CbtProperties;
 import com.odel.cbt.dto.ExamDtos.*;
 import com.odel.common.ApiException;
@@ -52,13 +53,37 @@ public class ExamClient {
         return out;
     }
 
-    public Paper paper(UUID examId, UUID studentId, UUID attemptId) {
-        if (fake.has(examId)) return fake.paper(examId, studentId, attemptId);
+    public Paper paper(UUID examId, UUID studentId, UUID attemptId, int variant) {
+        if (fake.has(examId)) return read(fake.paper(examId, studentId, variant));
         try {
-            return internal.postAt(props.examUrl(), "/internal/exam/papers", new PaperIn(examId, studentId, attemptId), Paper.class);
+            return read(internal.postAt(props.examUrl(), "/internal/exam/papers", new PaperIn(examId, studentId, attemptId, variant), JsonNode.class));
         } catch (ApiException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "paper_unavailable",
                     "The exam paper could not be fetched. Ask the invigilator; try again in a minute.");
+        }
+    }
+
+    static Paper read(JsonNode p) {
+        if (p == null || !p.isObject()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "paper_unavailable",
+                "The exam paper could not be fetched. Ask the invigilator; try again in a minute.");
+        return new Paper(text(p, "paperId"), text(p, "version"), text(p, "checksum"), p);
+    }
+
+    static String text(JsonNode p, String k) {
+        return p.hasNonNull(k) ? p.get(k).asText() : null;
+    }
+
+    /** No-shows of an ended sitting (exam-service shows them ABSENT until a submission arrives). Best effort. */
+    public void absences(UUID examId, java.util.List<UUID> studentIds) {
+        if (studentIds.isEmpty()) return;
+        if (fake.has(examId)) {
+            fake.absences(examId, studentIds);
+            return;
+        }
+        try {
+            internal.postAt(props.examUrl(), "/internal/exam/absences", new Absences(examId, studentIds), java.util.Map.class);
+        } catch (RuntimeException ignored) {
+            // optional at exam-service; results still show who did not submit
         }
     }
 

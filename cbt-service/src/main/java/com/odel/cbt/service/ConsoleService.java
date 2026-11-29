@@ -37,6 +37,7 @@ public class ConsoleService {
     private final Rooms rooms;
     private final HallService hall;
     private final Submitter submitter;
+    private final com.odel.cbt.client.ExamClient exams;
     private final Notifier notifier;
     private final PeerClient peers;
     private final Access access;
@@ -46,7 +47,8 @@ public class ConsoleService {
     private final CbtProperties props;
 
     public ConsoleService(SlotRepository slots, SittingRepository sittings, CandidateRepository candidates, AttemptRepository attempts,
-                          IncidentRepository incidents, Rooms rooms, HallService hall, Submitter submitter, Notifier notifier, PeerClient peers,
+                          IncidentRepository incidents, Rooms rooms, HallService hall, Submitter submitter, com.odel.cbt.client.ExamClient exams,
+                          Notifier notifier, PeerClient peers,
                           Access access, AuditService audit, StringRedisTemplate redis, CbtClock clock, CbtProperties props) {
         this.slots = slots;
         this.sittings = sittings;
@@ -56,6 +58,7 @@ public class ConsoleService {
         this.rooms = rooms;
         this.hall = hall;
         this.submitter = submitter;
+        this.exams = exams;
         this.notifier = notifier;
         this.peers = peers;
         this.access = access;
@@ -465,6 +468,7 @@ public class ConsoleService {
         List<Candidate> cs = candidates.forSitting(st.getId()).stream().filter(Candidate::booked).filter(Candidate::seated).toList();
         String by = cu == null ? "The platform" : access.actor(cu).name();
         int absent = 0;
+        List<UUID> noShows = new ArrayList<>();
         for (Candidate c : cs) {
             Optional<Attempt> oa = attempts.lockForCandidate(c.getId());
             if (oa.isEmpty()) {
@@ -473,6 +477,7 @@ public class ConsoleService {
                     if (c.getAbsenceReason() == null) c.setAbsenceReason("NO_SHOW");
                     c.setUpdatedAt(now);
                     absent++;
+                    noShows.add(c.getStudentId());
                 }
                 continue;
             }
@@ -493,6 +498,7 @@ public class ConsoleService {
                 "Ended " + s.getCourseCode() + " in " + st.getRoomName() + " at " + st.getCentreName() + (auto ? " (time over)" : "") + (reason == null ? "" : ": " + reason)
                         + (absent > 0 ? " · " + absent + " absent" : ""), null, null));
         sendReport(st, s);
+        exams.absences(s.getExamId(), noShows);
     }
 
     void sendReport(Sitting st, ExamSlot s) {

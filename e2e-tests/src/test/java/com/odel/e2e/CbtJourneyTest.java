@@ -206,7 +206,7 @@ class CbtJourneyTest {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("seq", seq);
         m.put("questionId", q);
-        m.put("answer", Map.of("choice", List.of(choice)));
+        m.put("answer", Map.of("optionIds", List.of(choice)));
         m.put("at", at.toString());
         return m;
     }
@@ -772,8 +772,8 @@ class CbtJourneyTest {
             if (s.get("answers").asInt() == 40) {
                 Set<String> q = new HashSet<>();
                 for (JsonNode a : s.get("answerList")) assertThat(q.add(a.get("questionId").asText())).isTrue();
-                for (JsonNode a : s.get("answerList")) if (a.get("questionId").asText().equals("q-o-1")) assertThat(a.at("/answer/choice/0").asText()).isEqualTo("d");
-                for (JsonNode a : s.get("answerList")) if (a.get("questionId").asText().equals("q-o-2")) assertThat(a.at("/answer/choice/0").asText()).isEqualTo("d");
+                for (JsonNode a : s.get("answerList")) if (a.get("questionId").asText().equals("q-o-1")) assertThat(a.at("/optionIds/0").asText()).isEqualTo("d");
+                for (JsonNode a : s.get("answerList")) if (a.get("questionId").asText().equals("q-o-2")) assertThat(a.at("/optionIds/0").asText()).isEqualTo("d");
                 assertThat(s.get("kind").asText()).isEqualTo("ONLINE");
             }
             if (s.get("answers").asInt() == 5) {

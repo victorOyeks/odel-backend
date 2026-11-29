@@ -225,7 +225,7 @@ exam-service unreachable → `503 paper_unavailable` "The exam paper could not b
 
 ### `POST /cbt/hall/sync` (every answer change, and every 10 s as a heartbeat)
 ```json
-{"events":[{"seq":17,"questionId":"q-…","answer":{"choice":["b"]},"at":"…server-adjusted instant…"}],
+{"events":[{"seq":17,"questionId":"q-…","answer":{"optionIds":["o3"]},"at":"…server-adjusted instant…"}],
  "lastSeq":19,"final":false,"finalSeq":null,"offlineSince":null}
 ```
 `seq` starts at 1 per attempt and goes up by one for every saved change (the browser's outbox, kept in IndexedDB). Rules:
@@ -329,15 +329,23 @@ The exam officer may open any console read-only (XO-10b).
 
 ## 9. Internal (`/internal/**`, `X-Internal-Key`)
 
-**cbt-service uses from exam-service (:9310)** (the interface agreed in the B5 brief; JSON fields cbt-service reads):
-- `GET /internal/exam/exams/{id}` → `{"id","courseId","courseCode","courseTitle","semesterId","mode":"CBT|PAPER","durationMinutes","totalMarks","status","title"}`.
-- `GET /internal/exam/exams?semesterId=` → `{"items":[<same>]}` (the Exam select; optional — when missing only stand-in exams are listed).
-- `POST /internal/exam/papers` `{"examId","studentId","attemptId"}` → `{"paperId","examId","version","checksum","paper":{…}}`; cbt-service
-  stores it with the attempt and serves that copy only. Question ids are read from every `questions[].id` in `paper` (any depth), to refuse
-  answers to questions that are not on her paper.
-- `POST /internal/exam/submissions` `{"attemptId","examId","studentId","paperId","paperVersion","submittedAt","kind":"ONLINE|TIME_UP|ENDED_BY_STAFF|LATE_SYNC|INCOMPLETE_SYNC",
-  "late":false,"answers":[{"questionId","answer":{…},"seq","answeredAt"}]}` → `2xx` (idempotent by `attemptId`: the same again is accepted and changes nothing).
+**cbt-service uses from exam-service (:9310)** — as exam-service's contract defines it (`docs/api-b5-exam.md` section 7):
+- `GET /internal/exam/exams/{id}` → `{"id","courseId","courseCode","courseTitle","semesterId","mode":"CBT|PAPER","durationMinutes","totalMarks","status","title",…}`
+  (cbt-service reads these fields; the others are passed over).
+- `GET /internal/exam/exams?semesterId=` → `{"items":[<same>]}` (the Exam select; when exam-service is down only stand-in exams are listed).
+- `POST /internal/exam/papers` `{"examId","studentId","attemptId","variant"}` → the paper `{"paperId","version","checksum","sections",
+  "questions":[{"questionId","type","options":[{"id","label","text"}],…}],…}`. cbt-service stores the whole answer with the attempt and serves
+  that copy only (`GET /cbt/hall/paper` → `paper`). `variant` is 0, or the number of earlier attempts at this exam (a make-up draws again).
+  Question ids are read from `questions[].questionId` (or `id`) at any depth, to refuse answers to questions not on her paper.
+- `POST /internal/exam/submissions` `{"attemptId","examId","studentId","paperId","paperVersion","submittedAt","late","reason":"SUBMITTED|TIME_UP|ENDED_BY_INVIGILATOR|LATE_SYNC",
+  "kind":"ONLINE|TIME_UP|ENDED_BY_STAFF|LATE_SYNC|INCOMPLETE_SYNC","answers":[{"questionId","optionIds":["o3"],"text":null,"seq","answeredAt"}]}` → `2xx`
+  (idempotent by `attemptId`). Answered questions only. From the outbox, retried until accepted.
+- `POST /internal/exam/absences` `{"examId","studentIds"}` when a CBT sitting ends with no-shows (best effort).
 - Switch: `ODEL_CBT_EXAM_MODE=http` (default) or `fake` (stand-in only). In the dev profile stand-in exams answer first whatever the mode.
+
+**Answer format in the hall** (what the browser puts in `answer`, kept as it is and mapped at hand-over): objective
+`{"optionIds":["o3"]}` (the option ids of the paper; several for multiple-answer, `["true"]`-style ids for true/false as the paper gives
+them), theory `{"text":"…"}`; `null` clears an answer.
 
 **cbt-service uses**: academic `GET /internal/academic/semesters`, `GET /internal/academic/coordinators?sessionId=`, `GET /internal/academic/courses?ids=`,
 (new) `GET /internal/academic/cbt/centres` → `{"items":[{"id","code","name","runsCbt","rooms":[{"id","name","seats","computers"}]}]}`;
