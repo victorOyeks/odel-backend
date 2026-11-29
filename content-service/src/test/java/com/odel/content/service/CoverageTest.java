@@ -44,4 +44,40 @@ class CoverageTest {
         assertThat(Coverage.mark(null, 30, -10, 14)).isEqualTo("100");   // 10–14 is under half of the second stretch
         assertThat(Coverage.mark("1", 30, 25, 99)).isEqualTo("101");
     }
+
+    @Test
+    void playingAtAnySpeedToTheEndIsDone() {
+        // the web beats every 20 s of wall time; at speed x a beat covers 20·x seconds of video
+        for (double speed : new double[] {1, 1.25, 1.5, 2}) {
+            String b = null; int t = 0; int step = (int) Math.round(20 * speed);
+            while (t < 120) { int to = Math.min(120, t + step); b = Coverage.mark(b, 120, t, to, Coverage.cap(20)); t = to; }
+            assertThat(Coverage.done(b)).as("speed " + speed).isTrue();
+            assertThat(Coverage.percent(b)).as("speed " + speed).isEqualTo(100);
+        }
+    }
+
+    @Test
+    void theCapFollowsWallTimeAtTheFastestSpeed() {
+        assertThat(Coverage.cap(0)).isEqualTo(60);
+        assertThat(Coverage.cap(20)).isEqualTo(60);          // 20 s at 2x = 40 s (+15) is under the one-minute floor
+        assertThat(Coverage.cap(90)).isEqualTo(195);         // a late beat at 2x still counts what was played
+        assertThat(Coverage.cap(100_000)).isEqualTo(Coverage.MAX_BEAT_CEILING);
+        assertThat(Coverage.watched(0, 150, Coverage.cap(90))).isEqualTo(150);
+    }
+
+    @Test
+    void seekingToTheEndIsNotDone() {
+        String b = Coverage.mark(null, 120, 0, 10, Coverage.cap(20));
+        b = Coverage.mark(b, 120, 115, 120, Coverage.cap(5));   // jumped to the end and let the last 5 s play
+        assertThat(Coverage.done(b)).isFalse();
+    }
+
+    @Test
+    void finishedAndLabels() {
+        assertThat(Coverage.finished(120, 120)).isTrue();
+        assertThat(Coverage.finished(111, 120)).isTrue();    // last 10 s
+        assertThat(Coverage.finished(60, 120)).isFalse();
+        assertThat(Coverage.finished(1030, 1084)).isTrue();  // 95 %
+        assertThat(Coverage.watchedLabel(Coverage.coveredSeconds(67, 120), 120)).isEqualTo("1 min 20 s of 2 min watched");
+    }
 }

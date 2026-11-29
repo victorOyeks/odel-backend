@@ -121,8 +121,9 @@ public class StaffProgressService {
         Map<UUID, ItemProgress> mine = s.mine().stream().collect(Collectors.toMap(ItemProgress::getItemId, p -> p, (a, b) -> a));
         List<VideoWatch> videos = c.items().stream().filter(i -> i.getKind() == Item.Kind.VIDEO && !i.isHidden() && i.usable()).map(i -> {
             ItemProgress p = mine.get(i.getId());
-            return new VideoWatch(i.getId(), i.getTitle(), p == null ? 0 : (int) Math.round(p.getWatchedSeconds() / 60.0), p == null ? 0 : p.getPercentWatched(),
-                    p != null && p.isDone());
+            int pct = p == null ? 0 : p.getPercentWatched();
+            return new VideoWatch(i.getId(), i.getTitle(), p == null ? 0 : (int) Math.round(p.getWatchedSeconds() / 60.0), pct,
+                    p != null && p.isDone(), Coverage.watchedLabel(Coverage.coveredSeconds(pct, i.getDurationSeconds()), i.getDurationSeconds()));
         }).toList();
         return new ProgressDetail(s.row(), weeksDone, videos);
     }

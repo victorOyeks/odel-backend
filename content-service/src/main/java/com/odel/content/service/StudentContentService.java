@@ -253,9 +253,11 @@ public class StudentContentService {
             audio = low == null ? null : new AudioOption("VIDEO_LOW", links.hls().get(low), a, Labels.size(a), Labels.perMinute(a == null ? 0 : a, len),
                     "plays the " + low + " stream without the picture");
         }
-        int resume = p == null || p.isDone() ? 0 : p.getPositionSeconds();
-        return new Playback(i.getId(), i.getVideoId(), len, def, resume, exp, new Auto(links.master()), quals, audio, List.of(1.0, 1.25, 1.5, 2.0),
-                videos.embedUrl(i.getVideoId(), exp));
+        // Watched to the end (done, or her place in the last 10 s / 95 %): no resume at 2:00 of a 2:00 video; "Watch again" from 0:00.
+        boolean finished = p != null && (p.isDone() || Coverage.finished(p.getPositionSeconds(), len));
+        int resume = p == null || finished ? 0 : p.getPositionSeconds();
+        return new Playback(i.getId(), i.getVideoId(), len, def, resume, exp, new Auto(links.master()), quals, audio, List.of(1.0, 1.25, 1.5, Coverage.MAX_SPEED),
+                videos.embedUrl(i.getVideoId(), exp), finished, p != null && p.isDone(), p == null ? 0 : p.getPercentWatched());
     }
 
     public Playback playback(CurrentUser cu, UUID itemId) {
@@ -292,14 +294,16 @@ public class StudentContentService {
         return tx.execute(s -> {
             ItemProgress p = row(c);
             Instant now = clock.instant();
+            // what this beat may count: its wall time since the last beat at the fastest speed (not a flat minute)
+            int cap = Coverage.cap(p.getLastSeenAt() == null ? 0 : java.time.Duration.between(p.getLastSeenAt(), now).getSeconds());
             int len = i.getDurationSeconds() == null ? Integer.MAX_VALUE : i.getDurationSeconds();
             int pos = in == null || in.positionSeconds() == null ? p.getPositionSeconds() : Math.max(0, Math.min(len, in.positionSeconds()));
             p.setPositionSeconds(pos);
             if (p.getOpenedAt() == null) p.setOpenedAt(now);
             if (in != null && in.fromSeconds() != null && in.toSeconds() != null && in.toSeconds() > in.fromSeconds()) {
-                p.setWatchedSeconds(p.getWatchedSeconds() + Coverage.watched(in.fromSeconds(), in.toSeconds()));
+                p.setWatchedSeconds(p.getWatchedSeconds() + Coverage.watched(in.fromSeconds(), in.toSeconds(), cap));
                 if (i.getKind() == Item.Kind.VIDEO && i.getDurationSeconds() != null) {
-                    p.setBuckets(Coverage.mark(p.getBuckets(), i.getDurationSeconds(), in.fromSeconds(), in.toSeconds()));
+                    p.setBuckets(Coverage.mark(p.getBuckets(), i.getDurationSeconds(), in.fromSeconds(), in.toSeconds(), cap));
                     p.setPercentWatched(Coverage.percent(p.getBuckets()));
                     if (!p.isDone() && Coverage.done(p.getBuckets())) {
                         p.setDone(true);
@@ -357,6 +361,7 @@ public class StudentContentService {
         for (ItemProgress p : progress.unfinished(s.id(), offeringIds)) {
             Item i = items.findInTenant(p.getItemId()).orElse(null);
             if (i == null || i.isHidden() || !i.usable() || (i.getKind() != Item.Kind.VIDEO && i.getKind() != Item.Kind.AUDIO)) continue;
+            if (Coverage.finished(p.getPositionSeconds(), i.getDurationSeconds())) continue;   // at the end: nothing to continue
             Offering o = offerings.findInTenant(i.getOfferingId()).orElse(null);
             Week w = weeks.findInTenant(i.getWeekId()).orElse(null);
             if (o == null || w == null || !w.openOn(directory.today())) continue;

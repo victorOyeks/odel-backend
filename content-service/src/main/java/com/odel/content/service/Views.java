@@ -177,8 +177,11 @@ public final class Views {
 
     public static StudentItem student(Item i, ItemProgress p) {
         boolean ready = i.usable();
-        ItemProgressView pv = new ItemProgressView(p != null && p.isDone(), p == null ? 0 : p.getPositionSeconds(),
-                p == null ? 0 : p.getPercentWatched(), p == null ? null : p.getOpenedAt());
+        int pos = p == null ? 0 : p.getPositionSeconds();
+        boolean fin = p != null && (p.isDone() || Coverage.finished(pos, i.getDurationSeconds())) && i.getKind() == Item.Kind.VIDEO;
+        int pct = p == null ? 0 : p.getPercentWatched();
+        ItemProgressView pv = new ItemProgressView(p != null && p.isDone(), fin ? 0 : pos, pct, Coverage.coveredSeconds(pct, i.getDurationSeconds()), fin,
+                p == null ? null : p.getOpenedAt());
         return new StudentItem(i.getId(), i.getKind().name(), i.getTitle(), ready, ready ? null : "Not ready", studentMeta(i), dataCost(i),
                 i.getDurationSeconds(), i.getSizeBytes(), Labels.size(i.getSizeBytes()), i.getPages(),
                 i.getKind() == Item.Kind.PAGE ? readMinutes(i.getBody()) : null, i.getKind() == Item.Kind.LINK ? i.getUrl() : null,

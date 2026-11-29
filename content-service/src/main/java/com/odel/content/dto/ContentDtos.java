@@ -110,7 +110,8 @@ public final class ContentDtos {
                                   List<StudentWeekRow> weeks, List<AnnouncementView> announcements, @JsonProperty("continue") Continue continueItem, boolean empty,
                                   String emptyMessage) {}
 
-    public record ItemProgressView(boolean done, int positionSeconds, int percentWatched, Instant openedAt) {}
+    /** percentWatched, watchedSeconds and done are one measure (coverage); positionSeconds is only where to resume, 0 when finished. */
+    public record ItemProgressView(boolean done, int positionSeconds, int percentWatched, int watchedSeconds, boolean finished, Instant openedAt) {}
 
     public record StudentItem(UUID id, String kind, String title, boolean ready, String statusLabel, String meta, String dataCost,
                               Integer durationSeconds, Long sizeBytes, String sizeLabel, Integer pages, Integer readMinutes, String url,
@@ -135,7 +136,7 @@ public final class ContentDtos {
     public record Auto(String hlsUrl) {}
 
     public record Playback(UUID itemId, String videoId, int durationSeconds, String defaultQuality, int resumeAt, Instant expiresAt, Auto auto,
-                           List<Quality> qualities, AudioOption audio, List<Double> speeds, String embedUrl) {}
+                           List<Quality> qualities, AudioOption audio, List<Double> speeds, String embedUrl, boolean finished, boolean done, int percentWatched) {}
 
     public record ProgressIn(Integer positionSeconds, Integer fromSeconds, Integer toSeconds, String mode, Double speed) {}
 
@@ -155,7 +156,7 @@ public final class ContentDtos {
 
     public record WeekDone(int number, String title, int itemsDone, int itemsTotal, boolean done) {}
 
-    public record VideoWatch(UUID itemId, String title, int minutesWatched, int percentWatched, boolean done) {}
+    public record VideoWatch(UUID itemId, String title, int minutesWatched, int percentWatched, boolean done, String watchedLabel) {}
 
     /** T-07b: the row's fields at the top level (as the contract and the web read them: status, percent, …), plus weeks and videos. */
     public record ProgressDetail(@com.fasterxml.jackson.annotation.JsonUnwrapped ProgressRow student, List<WeekDone> weeks, List<VideoWatch> videos) {}
