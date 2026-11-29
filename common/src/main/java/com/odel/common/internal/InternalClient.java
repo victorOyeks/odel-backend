@@ -62,6 +62,10 @@ public class InternalClient {
         return call(() -> spec(http.post().uri(baseUrl + path)).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(type));
     }
 
+    public <T> T putAt(String baseUrl, String path, Object body, Class<T> type) {
+        return call(() -> spec(http.put().uri(baseUrl + path)).contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(type));
+    }
+
     @SuppressWarnings("unchecked")
     private <S extends RestClient.RequestHeadersSpec<?>> S spec(S spec) {
         spec.header(InternalKeyFilter.HEADER, props.internalApiKey());

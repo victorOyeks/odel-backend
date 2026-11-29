@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: live-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "live". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=live,app
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: live
+  jpa:
+    properties:
+      hibernate.default_schema: live
+
+server:
+  port: ${LIVE_PORT:9309}
+
+springdoc:
+  api-docs:
+    path: /api-docs/live
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  live:
+    # fake = an in-memory stand-in for Google Calendar, Meet and Drive (local, tests); google = the real APIs. Keys only from the environment.
+    mode: ${ODEL_LIVE_MODE:fake}
+    google:
+      client-id: ${ODEL_GOOGLE_LIVE_CLIENT_ID:}
+      client-secret: ${ODEL_GOOGLE_LIVE_CLIENT_SECRET:}
+      # The one redirect URI registered in the Google Cloud OAuth client (on the API host). Dev server:
+      # https://odel-api-dev.oyeksglobal.com/api/v1/live/google/callback
+      redirect-uri: ${ODEL_GOOGLE_LIVE_REDIRECT_URI:http://localhost:9300/api/v1/live/google/callback}
+    # 32-byte AES key, base64, for the lecturers' refresh tokens; empty = the MFA key (odel.mfa.encryption-key).
+    token-key: ${ODEL_LIVE_TOKEN_KEY:}
+    present-minutes: ${ODEL_LIVE_PRESENT_MINUTES:30}
+    content-url: ${ODEL_CONTENT_URL:http://127.0.0.1:9308}
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    # Fake: a class's recording appears this many minutes after it ends (-1 = never).
+    fake-recording-after-minutes: ${ODEL_FAKE_RECORDING_AFTER_MINUTES:5}
+    # Reminders, attendance and recordings.
+    jobs-enabled: ${ODEL_LIVE_JOBS:true}
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  live:
+    dev-endpoints: true

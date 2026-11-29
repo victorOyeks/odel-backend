@@ -58,6 +58,11 @@ spring:
           uri: http://${CONTENT_HOST:127.0.0.1}:9308
           predicates:
             - Path=/api/v1/content/**,/api/v1/dev/content/**,/api-docs/content
+        # B4 live classes; /api/v1/live/google/callback is Google's (public) redirect after a lecturer connects her account.
+        - id: live-service
+          uri: http://${LIVE_HOST:127.0.0.1}:9309
+          predicates:
+            - Path=/api/v1/live/**,/api/v1/dev/live/**,/api-docs/live
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -85,6 +90,8 @@ springdoc:
         url: /api-docs/registration
       - name: content-service
         url: /api-docs/content
+      - name: live-service
+        url: /api-docs/live
 
 management:
   endpoints:
