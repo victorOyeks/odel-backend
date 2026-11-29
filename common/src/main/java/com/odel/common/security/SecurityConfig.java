@@ -45,7 +45,9 @@ public class SecurityConfig {
                             // Bunny Stream's encoding webhook (checked against Bunny's API) and the fake video host's upload (B3).
                             "/api/v1/content/webhooks/**", "/api/v1/dev/content/videos/**",
                             // The dev stand-ins for Google's consent page and the fake Meet (B4, dev profile only).
-                            "/api/v1/dev/live/**"))
+                            "/api/v1/dev/live/**",
+                            // The dev stand-ins for cbt-service's internal calls to exam-service (B5, dev profile only).
+                            "/api/v1/dev/exam/**"))
             // SAMEORIGIN, not Spring's DENY: the portal shows course PDFs inline in an iframe, and in dev they come from this origin
             // (/api/v1/dev/storage). In production they come from R2 (another origin, which sends no X-Frame-Options).
             .headers(h -> h.frameOptions(f -> f.sameOrigin()))

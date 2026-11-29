@@ -9,8 +9,8 @@ ENV_FILE=$ROOT/.env.dev
 DB_NAME=${DB_NAME:-odel}
 DB_USER=${DB_USER:-odel_user}
 DEPLOY_USER=${DEPLOY_USER:-$USER}
-SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service)
-SCHEMAS=(app identity tenant notification academic student payment registration content live)
+SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service)
+SCHEMAS=(app identity tenant notification academic student payment registration content live exam)
 DOMAINS=(odel-dev.oyeksglobal.com odel-console-dev.oyeksglobal.com odel-api-dev.oyeksglobal.com)
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -126,6 +126,8 @@ ODEL_VIDEO_MODE=fake
 ODEL_GOOGLE_LIVE_REDIRECT_URI=https://odel-api-dev.oyeksglobal.com/api/v1/live/google/callback
 # Refresh tokens are sealed with ODEL_LIVE_TOKEN_KEY (32 bytes, base64; else the MFA key). Without the client, live-service uses the fake.
 ODEL_LIVE_MODE=fake
+# Exams (B5): the lecturer is told the theory scripts are ready after this many quiet minutes (no new submission).
+ODEL_EXAM_SCRIPTS_READY_AFTER_MINUTES=60
 # Dev only: every sign-in code box (authenticator and emailed codes) also accepts this code, next to the real one.
 # identity-service refuses to start if it is set without the dev profile. Never set it in production.
 ODEL_DEV_MASTER_CODE=159753

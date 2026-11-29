@@ -9,7 +9,8 @@ public final class TeachingDtos {
 
     public record CourseRef(UUID id, String code, String title, int units, int level, int semester) {}
 
-    public record TaughtCourse(CourseRef course, UUID lecturerId, List<UUID> facilitatorIds) {}
+    /** examOfficerId: the course's exam officer in Staffing (B5 exam-service), null when none is named. */
+    public record TaughtCourse(CourseRef course, UUID lecturerId, List<UUID> facilitatorIds, UUID examOfficerId) {}
 
     public record SessionRef(UUID id, String name) {}
 

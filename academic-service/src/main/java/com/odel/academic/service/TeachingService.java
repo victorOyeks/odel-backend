@@ -29,21 +29,27 @@ public class TeachingService {
         this.staffing = staffing;
     }
 
-    /** Every course with its teaching staff in the session (default: the current one); with userId, only the courses that person teaches. */
+    /**
+     * Every course with its teaching staff and exam officer in the session (default: the current one); with userId, only the courses that
+     * person lectures or facilitates.
+     */
     @Transactional(readOnly = true)
     public Teaching teaching(UUID sessionId, UUID userId) {
         AcademicSession s = sessionId != null ? sessions.findById(sessionId).orElseThrow(ApiException::notFound) : sessionService.current().orElse(null);
         if (s == null) return new Teaching(null, List.of());
         Map<UUID, List<StaffAssignment>> byCourse = staffing.findBySessionId(s.getId()).stream()
-                .filter(a -> a.getCourseId() != null && (a.getKind() == StaffAssignment.Kind.LECTURER || a.getKind() == StaffAssignment.Kind.FACILITATOR))
+                .filter(a -> a.getCourseId() != null && (a.getKind() == StaffAssignment.Kind.LECTURER || a.getKind() == StaffAssignment.Kind.FACILITATOR
+                        || a.getKind() == StaffAssignment.Kind.EXAM_OFFICER))
                 .collect(Collectors.groupingBy(StaffAssignment::getCourseId));
         List<TaughtCourse> out = new ArrayList<>();
         for (Course c : courses.sorted()) {
             List<StaffAssignment> list = byCourse.getOrDefault(c.getId(), List.of());
             UUID lecturer = list.stream().filter(a -> a.getKind() == StaffAssignment.Kind.LECTURER).map(StaffAssignment::getUserId).findFirst().orElse(null);
             List<UUID> facilitators = list.stream().filter(a -> a.getKind() == StaffAssignment.Kind.FACILITATOR).map(StaffAssignment::getUserId).distinct().toList();
-            if (userId != null && !userId.equals(lecturer) && !facilitators.contains(userId)) continue;
-            out.add(new TaughtCourse(new CourseRef(c.getId(), c.getCode(), c.getTitle(), c.getUnits(), c.getLevel(), c.getSemester()), lecturer, facilitators));
+            UUID examOfficer = list.stream().filter(a -> a.getKind() == StaffAssignment.Kind.EXAM_OFFICER).map(StaffAssignment::getUserId).findFirst().orElse(null);
+            if (userId != null && !userId.equals(lecturer) && !facilitators.contains(userId)) continue; // userId lists what that person teaches (content-service)
+            out.add(new TaughtCourse(new CourseRef(c.getId(), c.getCode(), c.getTitle(), c.getUnits(), c.getLevel(), c.getSemester()), lecturer, facilitators,
+                    examOfficer));
         }
         return new Teaching(new SessionRef(s.getId(), s.getName()), out);
     }
