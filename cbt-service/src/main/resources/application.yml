@@ -6,8 +6,10 @@ spring:
   datasource:
     # One Postgres database; this service owns schema "cbt". "app" holds the shared audit log.
     url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=cbt,app&reWriteBatchedInserts=true
+    # The exam hall's answer sync is this service's hot path: a few more connections than the others' 8 (odel-common.yml), 2 idle.
     hikari:
-      maximum-pool-size: ${ODEL_CBT_DB_POOL:20}
+      maximum-pool-size: ${ODEL_CBT_DB_POOL:12}
+      minimum-idle: ${ODEL_DB_POOL_MIN_IDLE:2}
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
     default-schema: cbt
