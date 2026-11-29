@@ -651,9 +651,48 @@ public class SheetService {
 
     public RowView rowView(SheetRow r, Rules rules) {
         ResultMath.Graded gr = ResultMath.grade(rules, r.getCa(), r.getExam(), r.getExamMax(), r.getExamStatus(), r.getDecision());
+        Was was = was(r, rules);
         return new RowView(r.getStudentId(), r.getMatricNumber(), r.getFullName(), r.getCentreName(), null, r.getCa() == null ? null : ResultMath.plain(r.getCa()),
                 rules.caWeight(), gr.exam(), rules.examWeight(), r.getExamSource(), r.getExamStatus(), r.getTotal(), r.getGrade(), r.getPoint(),
-                r.getDecision(), gr.missing(), gr.flag(), r.isChanged());
+                r.getDecision(), gr.missing(), gr.flag(), r.isChanged() || was != null, was);
+    }
+
+    // ------------------------------------------------------------------ changed since the return (RS-06b)
+
+    /** Keeps every row's values as they are now, when the sheet goes back to the lecturer (called before the rules are unfrozen). */
+    public void markReturned(Sheet s) {
+        List<SheetRow> list = rows.forSheet(s.getId());
+        Instant now = clock.instant();
+        for (SheetRow r : list) snapshot(r, now);
+        rows.saveAll(list);
+    }
+
+    static void snapshot(SheetRow r, Instant at) {
+        r.setWasAt(at);
+        r.setWasCa(r.getCa());
+        r.setWasExam(r.getExam());
+        r.setWasExamMax(r.getExamMax());
+        r.setWasDecision(r.getDecision());
+        r.setWasTotal(r.getTotal());
+        r.setWasGrade(r.getGrade());
+    }
+
+    /** Has the row changed since the sheet was last returned? (Coursework, exam, decision, total or grade.) A row never returned: no. */
+    public static boolean changedSinceReturn(SheetRow r) {
+        if (r.getWasAt() == null) return false;
+        return !same(r.getCa(), r.getWasCa()) || !same(r.getExam(), r.getWasExam()) || !same(r.getExamMax(), r.getWasExamMax())
+                || !Objects.equals(r.getDecision(), r.getWasDecision()) || !Objects.equals(r.getTotal(), r.getWasTotal()) || !Objects.equals(r.getGrade(), r.getWasGrade());
+    }
+
+    static boolean same(BigDecimal a, BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
+    }
+
+    /** The values at the return for a row changed since then (exam on the same scale as the row's exam), else null. */
+    static Was was(SheetRow r, Rules rules) {
+        if (!changedSinceReturn(r)) return null;
+        return new Was(r.getWasCa() == null ? null : ResultMath.plain(r.getWasCa()), ResultMath.scaleExam(r.getWasExam(), r.getWasExamMax(), rules.examWeight()),
+                r.getWasTotal(), r.getWasGrade(), r.getWasDecision(), r.getWasAt());
     }
 
     public SheetView view(CurrentUser cu, Sheet s) {
@@ -666,7 +705,7 @@ public class SheetService {
         for (SheetRow r : list) {
             RowView v = rowView(r, rulesFor(s, frozen, g, r.getProgrammeId()));
             rv.add(new RowView(v.studentId(), v.matricNumber(), v.fullName(), v.centre(), progCodes.get(r.getProgrammeId()), v.ca(), v.caMax(), v.exam(),
-                    v.examMax(), v.examSource(), v.examStatus(), v.total(), v.grade(), v.point(), v.decision(), v.missing(), v.flag(), v.changed()));
+                    v.examMax(), v.examSource(), v.examStatus(), v.total(), v.grade(), v.point(), v.decision(), v.missing(), v.flag(), v.changed(), v.was()));
         }
         Rules main = rulesFor(s, frozen, g, list.stream().map(SheetRow::getProgrammeId).filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(x -> x, Collectors.counting())).entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null));

@@ -41,6 +41,15 @@ public class SheetRow {
     private Integer total;
     private String grade;
     private Integer point;
+    /** Set by a change request (after submission). */
     private boolean changed;
     private Instant updatedAt;
+    /** The row as it was when the sheet was last returned to the lecturer (null: never returned). */
+    private Instant wasAt;
+    private BigDecimal wasCa;
+    private BigDecimal wasExam;
+    private BigDecimal wasExamMax;
+    private String wasDecision;
+    private Integer wasTotal;
+    private String wasGrade;
 }

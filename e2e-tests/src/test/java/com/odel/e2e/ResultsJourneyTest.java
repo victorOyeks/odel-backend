@@ -501,10 +501,30 @@ class ResultsJourneyTest {
         assertThat(fixed.path("decision").isMissingNode()).isTrue();
         assertThat(fixed.get("total").asInt()).isEqualTo(71);
         assertThat(fixed.get("grade").asText()).isEqualTo("A");
+        // The fix is marked by the server (old → new), not by the browser: changed since the HOD's return.
+        assertThat(fixed.get("changed").asBoolean()).isTrue();
+        assertThat(fixed.at("/was/decision").asText()).isEqualTo("ABSENT");
+        assertThat(fixed.at("/was/total").asInt()).isNotEqualTo(71);
+        JsonNode fixedSheet = sheetOf(belloB, "CSC 201");
+        assertThat(row(fixedSheet, "chidi").get("changed").asBoolean()).isTrue();
+        assertThat(row(fixedSheet, "adeola").get("changed").asBoolean()).as("untouched since the return").isFalse();
+        assertThat(row(fixedSheet, "adeola").path("was").isMissingNode()).isTrue();
         JsonNode again = submit("CSC 201", "Chidi's make-up exam is in (51); the absence is replaced.");
         assertThat(texts(again.get("timeline"), "action")).containsExactly("SUBMITTED", "RETURNED", "RESUBMITTED");
         assertThat(again.at("/timeline/2/answer").asText()).isEqualTo("Chidi's make-up exam is in (51); the absence is replaced.");
         assertThat(again.get("statusLabel").asText()).isEqualTo("With the HOD");
+        // RS-06b on resubmit: the HOD sees what changed since her return, on the sheet and in her inbox (which carries the semester).
+        JsonNode seen = sheetOf(hodB, "CSC 201");
+        assertThat(row(seen, "chidi").get("changed").asBoolean()).isTrue();
+        assertThat(row(seen, "chidi").at("/was/decision").asText()).isEqualTo("ABSENT");
+        JsonNode back = ok(hodB.get("/api/v1/results/approvals"), 200);
+        assertThat(back.at("/semester/id").asText()).isEqualTo(semesterId);
+        assertThat(back.at("/groups/0/semesterId").asText()).isEqualTo(semesterId);
+        assertThat(back.at("/groups/0/semesterLabel").asText()).isEqualTo(back.at("/semester/label").asText()).isNotBlank();
+        JsonNode csc201 = null;
+        for (JsonNode x : back.at("/groups/0/sheets")) if (x.get("id").asText().equals(sheet.get("CSC 201"))) csc201 = x;
+        assertThat(csc201).isNotNull();
+        assertThat(csc201.get("flags").toString()).contains("Changed since the return: 1 student");
 
         // RS-08b: the HOD approves the one course, then the rest of the department (RS-09e).
         JsonNode one = ok(hodB.post("/api/v1/results/sheets/" + sheet.get("CSC 201") + "/approve", Map.of()), 200);
@@ -545,6 +565,19 @@ class ResultsJourneyTest {
         assertThat(sheetOf(belloB, "CSC 201").get("statusLabel").asText()).isEqualTo("Waiting for Senate");
         // The director cannot record Senate's decision.
         assertThat(error(directorB.post("/api/v1/results/senate/decisions", Map.of("semesterId", semesterId, "decision", "APPROVED", "minuteRef", "SEN/1", "meetingOn", today.toString())), 403)).isEqualTo("read_only");
+
+        // RS-17a: what waits for Senate, by faculty and department, with counts (the HOD does not read it).
+        JsonNode waiting = ok(registryB.get("/api/v1/results/senate/waiting?semesterId=" + semesterId), 200);
+        assertThat(waiting.at("/semester/id").asText()).isEqualTo(semesterId);
+        assertThat(waiting.get("sheets").asInt()).isEqualTo(8);
+        assertThat(waiting.get("students").asInt()).isEqualTo(7);
+        assertThat(waiting.get("summary").asText()).isEqualTo("8 course sheets · 7 students · 1 faculty");
+        assertThat(waiting.at("/faculties/0/name").asText()).isEqualTo("Faculty of Science");
+        assertThat(waiting.at("/faculties/0/count").asInt()).isEqualTo(8);
+        assertThat(waiting.at("/faculties/0/departments/0/name").asText()).isEqualTo("Computer Science");
+        assertThat(waiting.at("/faculties/0/departments/0/sheets")).hasSize(8);
+        assertThat(waiting.at("/faculties/0/departments/0/sheets/0/course/code").asText()).isEqualTo("CSC 201");
+        assertThat(error(hodB.get("/api/v1/results/senate/waiting?semesterId=" + semesterId), 403)).isEqualTo("forbidden");
 
         // RS-17b: Senate does not approve MTH 211; RS-17: the registry records the approval of the rest with the minute.
         JsonNode senate = ok(registryB.get("/api/v1/results/senate?semesterId=" + semesterId), 200);
@@ -602,11 +635,22 @@ class ResultsJourneyTest {
     @Test
     @Order(6)
     void drAfolabiHoldsTwoAndPublishesOnTheScheduledTime() throws Exception {
+        // RS-15g: the Registry finds the student to hold by matric number or name (minimal fields; read only); a lecturer cannot.
+        JsonNode found = ok(registryB.get("/api/v1/results/holds/students?q=" + URLEncoder.encode("wu/odl/24/031", StandardCharsets.UTF_8) + "&semesterId=" + semesterId), 200);
+        assertThat(found.at("/items/0/id").asText()).isEqualTo(sid.get("bode"));
+        assertThat(found.at("/items/0/fullName").asText()).isEqualTo("Bode Ajayi");
+        assertThat(found.at("/items/0/centre").asText()).isEqualTo("Akure Study Centre");
+        assertThat(found.at("/items/0/held").asBoolean()).isFalse();
+        assertThat(found.at("/items/0").has("email")).isFalse();
+        assertThat(ok(registryB.get("/api/v1/results/holds/students?q=kemi%20ade"), 200).at("/items/0/matricNumber").asText()).isEqualTo("WU/ODL/24/0301");
+        assertThat(ok(registryB.get("/api/v1/results/holds/students?q=k"), 400).at("/fields/q").asText()).isEqualTo("Type at least 2 letters of the name or matric number.");
+        assertThat(error(belloB.get("/api/v1/results/holds/students?q=bode"), 403)).isEqualTo("read_only");
         assertThat(ok(directorB.post("/api/v1/results/holds", Map.of("studentId", sid.get("kemi"), "semesterId", semesterId, "reason", "FEE", "note", "Tuition unpaid")), 400)
                 .get("error").asText()).isEqualTo("no_fee_holds");
         ok(directorB.post("/api/v1/results/holds", Map.of("studentId", sid.get("kemi"), "semesterId", semesterId, "reason", "CONDUCT", "note", "Exam misconduct panel, case 14")), 201);
         ok(ngoziB.post("/api/v1/results/holds", Map.of("studentId", sid.get("bode"), "semesterId", semesterId, "reason", "UNIVERSITY", "note", "Registry is checking his admission record")), 201);
         assertThat(error(directorB.post("/api/v1/results/holds", Map.of("studentId", sid.get("bode"), "semesterId", semesterId, "reason", "UNIVERSITY", "note", "again")), 409)).isEqualTo("already_held");
+        assertThat(ok(registryB.get("/api/v1/results/holds/students?q=Bode&semesterId=" + semesterId), 200).at("/items/0/held").asBoolean()).isTrue();
 
         JsonNode preview = ok(directorB.get("/api/v1/results/publish?semesterId=" + semesterId), 200);
         assertThat(preview.at("/sheets/approved").asInt()).isEqualTo(8);

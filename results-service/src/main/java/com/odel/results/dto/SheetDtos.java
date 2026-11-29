@@ -26,7 +26,10 @@ public final class SheetDtos {
 
     public record RowView(UUID studentId, String matricNumber, String fullName, String centre, String programme, BigDecimal ca, int caMax,
                           BigDecimal exam, int examMax, String examSource, String examStatus, Integer total, String grade, Integer point,
-                          String decision, List<String> missing, String flag, boolean changed) {}
+                          String decision, List<String> missing, String flag, boolean changed, Was was) {}
+
+    /** The row's values when the sheet was last returned (shown only for a row changed since then): old → new. */
+    public record Was(BigDecimal ca, BigDecimal exam, Integer total, String grade, String decision, Instant at) {}
 
     public record GradeCount(String grade, long count) {}
 
