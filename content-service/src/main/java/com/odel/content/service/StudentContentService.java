@@ -13,6 +13,7 @@ import com.odel.content.dto.PeerDtos.StudentRef;
 import com.odel.content.dto.PeerDtos.TaughtCourse;
 import com.odel.content.entity.*;
 import com.odel.content.repository.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -273,6 +274,18 @@ public class StudentContentService {
 
     // ---- progress
 
+    /**
+     * Two saves for an item she has never opened can race (the player's save when the video ends and the one as she leaves):
+     * both try to create her progress row and one hits the unique key. That one runs again and finds the row.
+     */
+    private <T> T firstSaveOnce(java.util.function.Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (DataIntegrityViolationException e) {
+            return work.get();
+        }
+    }
+
     ItemProgress row(ItemCtx c) {
         return progress.find(c.item().getId(), c.student().id()).orElseGet(() -> {
             ItemProgress p = new ItemProgress();
@@ -291,7 +304,7 @@ public class StudentContentService {
         Item i = c.item();
         if (i.getKind() != Item.Kind.VIDEO && i.getKind() != Item.Kind.AUDIO) throw ApiException.badRequest("not_playable", "Only videos and audio keep a position.");
         if (!i.usable()) throw new ApiException(HttpStatus.CONFLICT, "video_preparing", "This lecture is not ready yet.");
-        return tx.execute(s -> {
+        return firstSaveOnce(() -> tx.execute(s -> {
             ItemProgress p = row(c);
             Instant now = clock.instant();
             // what this beat may count: its wall time since the last beat at the fastest speed (not a flat minute)
@@ -314,7 +327,7 @@ public class StudentContentService {
             p.setLastSeenAt(now);
             progress.save(p);
             return new ProgressResult(p.isDone(), p.getPercentWatched(), p.getWatchedSeconds());
-        });
+        }));
     }
 
     /** Opening a file, audio or link counts as done; a video or page only records the opening. */
@@ -322,7 +335,7 @@ public class StudentContentService {
         ItemCtx c = item(cu, itemId);
         Item i = c.item();
         if (!i.usable()) throw new ApiException(HttpStatus.CONFLICT, "not_ready", "This item is not ready yet. Check back in a few minutes.");
-        return tx.execute(s -> {
+        return firstSaveOnce(() -> tx.execute(s -> {
             ItemProgress p = row(c);
             Instant now = clock.instant();
             if (p.getOpenedAt() == null) p.setOpenedAt(now);
@@ -333,14 +346,14 @@ public class StudentContentService {
             p.setLastSeenAt(now);
             progress.save(p);
             return new Done(p.isDone());
-        });
+        }));
     }
 
     public Done markDone(CurrentUser cu, UUID itemId) {
         ItemCtx c = item(cu, itemId);
         Item i = c.item();
         if (i.getKind() == Item.Kind.VIDEO) throw ApiException.badRequest("watch_it", "A video is marked done when you have watched it.");
-        return tx.execute(s -> {
+        return firstSaveOnce(() -> tx.execute(s -> {
             ItemProgress p = row(c);
             Instant now = clock.instant();
             if (p.getOpenedAt() == null) p.setOpenedAt(now);
@@ -351,7 +364,7 @@ public class StudentContentService {
             p.setLastSeenAt(now);
             progress.save(p);
             return new Done(true);
-        });
+        }));
     }
 
     // ---- continue (Home)
