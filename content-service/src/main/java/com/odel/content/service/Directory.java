@@ -6,6 +6,7 @@ import com.odel.content.client.PeerClient;
 import com.odel.content.dto.PeerDtos.*;
 import com.odel.content.entity.Offering;
 import com.odel.content.repository.OfferingRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -77,7 +78,7 @@ public class Directory {
     }
 
     public Offering offering(UUID id) {
-        return offerings.findInTenant(id).orElseThrow(() -> new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "not_found",
+        return offerings.findInTenant(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found",
                 "We could not find that course. Go back to My courses and open it again."));
     }
 
