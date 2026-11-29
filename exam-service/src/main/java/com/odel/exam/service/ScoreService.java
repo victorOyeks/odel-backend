@@ -85,7 +85,7 @@ public class ScoreService {
         StringBuilder sb = new StringBuilder("matric_number,full_name,centre,score\r\n");
         List<CourseStudent> list = new ArrayList<>(classList(e));
         list.sort(Comparator.comparing((CourseStudent s) -> s.centreName() == null ? "" : s.centreName()).thenComparing(CourseStudent::matricNumber));
-        for (CourseStudent s : list) sb.append(Csv.line(Arrays.asList(s.matricNumber(), s.fullName(), s.centreName() == null ? "" : s.centreName(), ""))).append("\r\n");
+        for (CourseStudent s : list) sb.append(Csv.line(Arrays.asList(s.matricNumber(), s.fullName(), s.centreName() == null ? "" : s.centreName(), "")));
         return sb.toString();
     }
 

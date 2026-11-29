@@ -537,6 +537,8 @@ public class BankService {
             q.setReviewedByName(actor.name());
             q.setReviewedAt(clock.instant());
             questions.save(q);
+            touch(c.bank(), actor.name());
+            banks.save(c.bank());
             audit.record(new AuditService.Entry(TenantContext.require(), actor, "EXAM_QUESTION_APPROVED", "question", q.getId(),
                     "Approved question " + q.getNumber() + " in the " + c.bank().getCourseCode() + " bank", null, null));
         });
@@ -565,6 +567,8 @@ public class BankService {
             q.setReviewedByName(actor.name());
             q.setReviewedAt(clock.instant());
             questions.save(q);
+            touch(c.bank(), actor.name());
+            banks.save(c.bank());
             audit.record(new AuditService.Entry(TenantContext.require(), actor, "EXAM_QUESTION_RETURNED", "question", q.getId(),
                     "Returned question " + q.getNumber() + " in the " + c.bank().getCourseCode() + " bank: " + comment, null, null));
         });
@@ -596,6 +600,10 @@ public class BankService {
                 q.setReviewedAt(now);
                 questions.save(q);
                 k++;
+            }
+            if (k > 0) {
+                touch(c.bank(), actor.name());
+                banks.save(c.bank());
             }
             if (k > 0) audit.record(new AuditService.Entry(TenantContext.require(), actor, "EXAM_QUESTIONS_APPROVED", "bank", bankId,
                     "Approved " + Labels.plural(k, "question", "questions") + " in the " + c.bank().getCourseCode() + " bank", null, Map.of("count", k)));

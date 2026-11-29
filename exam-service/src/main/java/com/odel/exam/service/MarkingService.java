@@ -389,7 +389,7 @@ public class MarkingService {
         StringBuilder sb = new StringBuilder("matric_number,full_name,centre,status,objective,theory,score,max_score\r\n");
         for (ResultRow r : results(cu, examId, null, null).items()) {
             sb.append(com.odel.common.files.Csv.line(Arrays.asList(nz(r.matricNumber()), nz(r.fullName()), nz(r.centre()), r.status(), num(r.objective()),
-                    num(r.theory()), num(r.score()), Labels.marks(r.maxScore())))).append("\r\n");
+                    num(r.theory()), num(r.score()), Labels.marks(r.maxScore()))));
         }
         return sb.toString();
     }

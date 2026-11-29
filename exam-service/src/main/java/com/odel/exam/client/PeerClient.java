@@ -45,8 +45,11 @@ public class PeerClient {
     }
 
     // ---- academic
+    /** An answer with no semesters is not kept: the session may be set up a moment later. */
     public Semesters semesters() {
-        return cached("semesters", 30_000, () -> internal.get(Service.ACADEMIC, "/internal/academic/semesters", Semesters.class));
+        Semesters s = cached("semesters", 30_000, () -> internal.get(Service.ACADEMIC, "/internal/academic/semesters", Semesters.class));
+        if (s == null || s.items() == null || s.items().isEmpty()) cache.remove(TenantContext.current() + "|semesters");
+        return s;
     }
 
     /** Kept a few seconds: a change of exam officer on Staffing reaches exam-service almost at once. */
