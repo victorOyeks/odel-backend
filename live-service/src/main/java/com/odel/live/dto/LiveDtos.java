@@ -3,6 +3,7 @@ package com.odel.live.dto;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Request and response bodies of /api/v1/live/** (docs/api-b4-live.md). */
@@ -30,7 +31,9 @@ public final class LiveDtos {
 
     public record Suggestion(String startTime, String label) {}
 
-    public record Preview(List<LocalDate> dates, int count, String untilLabel, String buttonLabel, List<ClashView> clashes, Suggestion suggestion) {}
+    /** {@code problems}: field → message while the drawer is half filled (the same checks as scheduling); then no dates and no clashes. */
+    public record Preview(List<LocalDate> dates, int count, String untilLabel, String buttonLabel, List<ClashView> clashes, Suggestion suggestion,
+                          Map<String, String> problems) {}
 
     public record SeriesView(UUID id, String mode, String modeLabel, String linkStatus, String joinUrl, int count, LocalDate until) {}
 

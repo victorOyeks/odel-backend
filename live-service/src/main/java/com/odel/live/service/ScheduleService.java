@@ -258,12 +258,20 @@ public class ScheduleService {
         return new ApiException(HttpStatus.CONFLICT, "clash", msg, null, extra);
     }
 
+    /** The drawer asks as she types, so a half-filled form is an answer (200 with {@code problems}), not an error; only Schedule shows them. */
     public Preview preview(CurrentUser cu, ScheduleIn in) {
-        Plan p = plan(cu, in, false);
+        Plan p;
+        try {
+            p = plan(cu, in, false);
+        } catch (ApiException e) {
+            if (e.status() != HttpStatus.BAD_REQUEST || !"invalid".equals(e.code())) throw e;
+            Map<String, String> problems = e.fields() == null || e.fields().isEmpty() ? Map.of("form", e.getMessage()) : e.fields();
+            return new Preview(List.of(), 0, null, null, List.of(), null, problems);
+        }
         ClashCheck c = check(p.hostId(), p.course().course().id(), p.wanted(), p.dates(), p.start(), p.minutes(), Set.of(), p.mode() == Series.Mode.GOOGLE_MEET);
         int n = p.dates().size();
         return new Preview(p.dates(), n, Labels.until(p.dates().get(n - 1), n), n == 1 ? "Schedule class" : "Schedule " + n + " classes",
-                clashViews(c.clashes()), c.suggestion());
+                clashViews(c.clashes()), c.suggestion(), Map.of());
     }
 
     // ------------------------------------------------------------------ schedule

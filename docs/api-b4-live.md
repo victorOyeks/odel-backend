@@ -103,8 +103,12 @@ Body as `POST /live/classes`. Answers
 ```json
 {"dates":["2027-02-11","2027-02-18",…],"count":9,"untilLabel":"8 Apr · 9 classes","buttonLabel":"Schedule 9 classes",
  "clashes":[{"date":"2027-02-12","label":"Fri 12 Feb · 4:00 pm","with":"CSC 305 · Graph algorithms","kind":"OWN_CLASS|COURSE_CLASS|CALENDAR"}],
- "suggestion":{"startTime":"18:30","label":"6:30 pm is free on every date"}|null}
+ "suggestion":{"startTime":"18:30","label":"6:30 pm is free on every date"}|null,
+ "problems":{}}
 ```
+Always `200` while the drawer is half filled: the checks of `POST /live/classes` (title, date, time, `until`, link…) come back in
+`problems` (field → message, the same wording) with no dates and no clashes, so nothing turns red as she types; Schedule shows them.
+Only access (`403`) and an unknown semester stay errors.
 
 ### `POST /live/classes` (LC-02 "Schedule 9 classes")
 ```json
