@@ -92,7 +92,7 @@ public class AttendanceService {
     }
 
     /** One person in the meeting as Meet or the CSV gave them. minutes is used only when there are no spans (a CSV with durations). */
-    public record PersonIn(String name, String email, List<Span> spans, int minutes) {}
+    public record PersonIn(String name, String email, List<Span> spans, int minutes, boolean host) {}
 
     void log(CurrentUser cu, String action, UUID id, String summary) {
         audit.record(new AuditService.Entry(TenantContext.require(), cu == null ? AuditService.Actor.SYSTEM : access.actor(cu), action, "LIVE", id, summary, null, null));
@@ -119,7 +119,7 @@ public class AttendanceService {
             }
         }
         if (found != null) {
-            importPeople(null, c, found.stream().map(a -> new PersonIn(a.name(), a.email(), a.spans(), 0)).toList(), Participant.Source.MEET);
+            importPeople(null, c, found.stream().map(a -> new PersonIn(a.name(), a.email(), a.spans(), 0, a.host())).toList(), Participant.Source.MEET);
             return true;
         }
         tx.executeWithoutResult(st -> classes.findInTenant(classId).ifPresent(x -> {
@@ -171,7 +171,9 @@ public class AttendanceService {
                 }
                 p.setSource(source);
                 Decision d = earlier.get(p.getDisplayName().toLowerCase(Locale.ROOT));
-                if (d != null && (d.state() == Participant.MatchState.DISMISSED || inClass.contains(d.studentId()))) {
+                if (in.host()) {
+                    p.setMatchState(Participant.MatchState.HOST);
+                } else if (d != null && (d.state() == Participant.MatchState.DISMISSED || inClass.contains(d.studentId()))) {
                     p.setMatchState(d.state());
                     p.setStudentId(d.studentId());
                     p.setDecidedByName(d.by());
@@ -442,7 +444,7 @@ public class AttendanceService {
         } catch (ParticipantCsv.NotParticipantList e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "not_csv", e.getMessage());
         }
-        List<PersonIn> people = parsed.people().stream().map(p -> new PersonIn(p.name(), p.email(), p.spans(), p.minutes())).toList();
+        List<PersonIn> people = parsed.people().stream().map(p -> new PersonIn(p.name(), p.email(), p.spans(), p.minutes(), false)).toList();
         importPeople(cu, c, people, Participant.Source.CSV);
         List<Participant> names = participants.forClass(classId);
         int matched = (int) names.stream().filter(p -> p.getMatchState() == Participant.MatchState.AUTO || p.getMatchState() == Participant.MatchState.MANUAL).count();

@@ -67,7 +67,8 @@ public interface MeetingProvider {
     /** baseId: the recurring event's id for an instance, else the event's own id. */
     record Busy(Instant start, Instant end, String title, String baseId) {}
 
-    record Attendee(String name, String email, List<Span> spans) {}
+    /** host: the person signed in to Meet with the Google account that holds the room (the lecturer, whatever her Google name). */
+    record Attendee(String name, String email, List<Span> spans, boolean host) {}
 
     record RecordingFile(String fileId, String name, Long size, String mimeType) {}
 

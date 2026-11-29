@@ -277,6 +277,14 @@ public class GoogleMeetingProvider implements MeetingProvider {
     public List<Attendee> participants(String accessToken, String meetingCode, Instant from, Instant to) {
         List<String> records = conferenceRecords(accessToken, meetingCode, from, to);
         if (records.isEmpty()) return null;
+        // The lecturer joins Meet under her Google profile name ("Victor"), not her staff name: her Google user id marks her as the host.
+        String hostUser = null;
+        try {
+            String sub = call("GET", USERINFO, accessToken, null).path("sub").asText(null);
+            if (sub != null && !sub.isBlank()) hostUser = "users/" + sub;
+        } catch (RuntimeException e) {
+            log.info("Google userinfo not read for the host: {}", e.getMessage());
+        }
         Map<String, Attendee> byName = new LinkedHashMap<>();
         for (String rec : records) {
             for (JsonNode p : pages(MEET + rec + "/participants", accessToken, "participants")) {
@@ -291,9 +299,10 @@ public class GoogleMeetingProvider implements MeetingProvider {
                 String key = p.path("signedinUser").path("user").asText(name);
                 Attendee prev = byName.get(key);
                 if (prev != null) { List<Span> all = new ArrayList<>(prev.spans()); all.addAll(spans); spans = all; }
-                byName.put(key, new Attendee(name, null, spans));
+                byName.put(key, new Attendee(name, null, spans, (prev != null && prev.host()) || (hostUser != null && hostUser.equals(p.path("signedinUser").path("user").asText(null)))));
             }
         }
+        log.info("Meet participants: {} (host {})", byName.size(), byName.values().stream().filter(Attendee::host).count());
         return new ArrayList<>(byName.values());
     }
 

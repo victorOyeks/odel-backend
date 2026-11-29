@@ -183,7 +183,7 @@ public class FakeMeetingProvider implements MeetingProvider {
         for (FakeAttendee p : people) {
             Instant a = classStart.plus(Duration.ofMinutes(p.joinOffsetMinutes()));
             List<Span> spans = List.of(Intervals.of(a, a.plus(Duration.ofMinutes(p.minutes()))));
-            list.add(new Attendee(p.name(), null, spans));
+            list.add(new Attendee(p.name(), null, spans, false));
         }
         reports.put(meetingCode + "|" + classStart, list);
     }
