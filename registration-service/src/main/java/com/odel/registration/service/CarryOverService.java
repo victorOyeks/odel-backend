@@ -159,6 +159,44 @@ public class CarryOverService {
         return new ImportResult(rows.size(), toAdd.size(), problems.size(), problems);
     }
 
+    /** B6: published results open a carry-over for each failed course (unless one is open) and clear an open one when the course is passed. */
+    public com.odel.registration.dto.InternalDtos.FromResultsDone fromResults(com.odel.registration.dto.InternalDtos.FromResults in) {
+        int[] counts = new int[2];
+        tx.executeWithoutResult(t -> {
+            for (com.odel.registration.dto.InternalDtos.ResultCourse r : in.items() == null ? List.<com.odel.registration.dto.InternalDtos.ResultCourse>of() : in.items()) {
+                Optional<CarryOver> open = carryOvers.open(r.studentId(), r.courseId());
+                if (r.failed()) {
+                    if (open.isPresent()) continue;
+                    CarryOver co = new CarryOver();
+                    co.setId(UUID.randomUUID());
+                    co.setStudentId(r.studentId());
+                    co.setCourseId(r.courseId());
+                    co.setCourseCode(r.courseCode());
+                    co.setCourseTitle(r.courseTitle());
+                    co.setUnits(r.units());
+                    co.setSemester(r.semester());
+                    co.setFromSession(in.fromSession());
+                    co.setSource(CarryOver.Source.RESULTS);
+                    co.setStatus(CarryOver.Status.OPEN);
+                    co.setCreatedAt(clock.instant());
+                    co.setCreatedByName("Results");
+                    carryOvers.save(co);
+                    counts[0]++;
+                } else if (open.isPresent()) {
+                    open.get().setStatus(CarryOver.Status.CLEARED);
+                    carryOvers.save(open.get());
+                    counts[1]++;
+                }
+            }
+            if (counts[0] + counts[1] > 0) {
+                audit.record(new AuditService.Entry(TenantContext.require(), AuditService.Actor.SYSTEM, "CARRY_OVERS_FROM_RESULTS", "carry_over", null,
+                        "Published results opened " + counts[0] + " carry-overs and cleared " + counts[1], null,
+                        Map.of("fromSession", String.valueOf(in.fromSession()))));
+            }
+        });
+        return new com.odel.registration.dto.InternalDtos.FromResultsDone(counts[0], counts[1]);
+    }
+
     public static String template() {
         return String.join(",", COLUMNS) + "\nWU/ODL/24/0153,CSC 103,2025/2026\n";
     }

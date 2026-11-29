@@ -31,9 +31,12 @@ public class GradingService {
     private final AuditService audit;
     private final ObjectMapper json;
     private final Clock clock;
+    private final ResultsClient results;
 
     public GradingService(GradingRuleRepository rules, ProgrammeRepository programmes, SessionRepository sessionRepo,
-                          @org.springframework.context.annotation.Lazy SessionService sessions, AuditService audit, ObjectMapper json, Clock clock) {
+                          @org.springframework.context.annotation.Lazy SessionService sessions, AuditService audit, ObjectMapper json, Clock clock,
+                          ResultsClient results) {
+        this.results = results;
         this.rules = rules;
         this.programmes = programmes;
         this.sessionRepo = sessionRepo;
@@ -89,6 +92,7 @@ public class GradingService {
             throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", first, f);
         }
         GradingRule row = newVersion(programmeId, in.effectiveSessionId(), actor);
+        refuseNewWeightsOverScores(programmeId, row.getEffectiveSessionId(), r);
         apply(row, r);
         rules.saveAndFlush(row);
         String who = p == null ? "the default grading rules" : "grading rules for " + p.getName();
@@ -96,6 +100,29 @@ public class GradingService {
                 "Saved " + who + " (version " + row.getVersion() + ": " + r.caWeight() + "% CA / " + r.examWeight() + "% exam, pass mark " + r.passMark() + ")",
                 null, Map.of("caWeight", r.caWeight(), "examWeight", r.examWeight(), "passMark", r.passMark(), "version", row.getVersion())));
         return get(programmeId);
+    }
+
+    /**
+     * B6: once a session's sheets hold scores, its CA/exam weights stay as they are (the scores were typed against them). Bands, the pass
+     * mark and standing may still change; submitted sheets keep the rules frozen when they were submitted.
+     */
+    private void refuseNewWeightsOverScores(UUID programmeId, UUID sessionId, Rules r) {
+        if (sessionId == null) return;
+        AcademicSession s = sessionRepo.findById(sessionId).orElse(null);
+        if (s == null) return;
+        Map<UUID, java.time.LocalDate> starts = new HashMap<>();
+        for (AcademicSession x : sessionRepo.newestFirst()) starts.put(x.getId(), x.getStartsOn());
+        List<GradingRule> versions = programmeId == null ? rules.defaultVersions() : rules.programmeVersions(programmeId);
+        Optional<GradingRule> before = GradingInForceService.pick(versions, starts, s.getStartsOn());
+        if (programmeId != null && before.map(GradingRule::isInherit).orElse(true)) {
+            before = GradingInForceService.pick(rules.defaultVersions(), starts, s.getStartsOn());
+        }
+        Rules was = before.map(this::toRules).orElse(Grading.defaults());
+        if (was.caWeight().equals(r.caWeight()) && was.examWeight().equals(r.examWeight())) return;
+        if (!results.scoresExist(sessionId, programmeId)) return;
+        String msg = "Scores are already entered for " + s.getName() + " under " + was.caWeight() + "% CA / " + was.examWeight()
+                + "% exam. Change the weights from the next session (choose it as the effective session).";
+        throw ApiException.fields(HttpStatus.CONFLICT, "scores_exist", msg, Map.of("caWeight", msg));
     }
 
     /** The programme follows the default again (kept as a version, so the history shows when). */

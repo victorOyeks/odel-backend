@@ -14,10 +14,19 @@ import java.util.UUID;
 public class RegistrationInternalController {
     private final InternalService internal;
     private final RequestService requests;
+    private final com.odel.registration.service.CarryOverService carryOvers;
 
-    public RegistrationInternalController(InternalService internal, RequestService requests) {
+    public RegistrationInternalController(InternalService internal, RequestService requests, com.odel.registration.service.CarryOverService carryOvers) {
         this.internal = internal;
         this.requests = requests;
+        this.carryOvers = carryOvers;
+    }
+
+    /** results-service (B6), on publishing: failed courses become carry-overs (source RESULTS); a pass clears an open one. */
+    @PostMapping("/carry-overs/from-results")
+    public FromResultsDone fromResults(@RequestBody FromResults body) {
+        TenantContext.require();
+        return carryOvers.fromResults(body);
     }
 
     /** Later phases (classes, exams, results): the courses a student is registered for in a semester. */

@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: results-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "results". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=results,app
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: results
+  jpa:
+    properties:
+      hibernate.default_schema: results
+
+server:
+  port: ${RESULTS_PORT:9312}
+
+springdoc:
+  api-docs:
+    path: /api-docs/results
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  results:
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    exam-url: ${ODEL_EXAM_URL:http://127.0.0.1:9310}
+    # fake: the dev stand-in for the university portal (rejects matric numbers not in its format); csv: no push, a file per batch.
+    portal-mode: ${ODEL_RESULTS_PORTAL_MODE:fake}
+    jobs-enabled: ${ODEL_RESULTS_JOBS:true}
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  results:
+    dev-endpoints: true

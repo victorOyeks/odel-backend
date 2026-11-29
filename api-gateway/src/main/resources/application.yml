@@ -29,6 +29,11 @@ spring:
           uri: http://${REGISTRATION_HOST:127.0.0.1}:9307
           predicates:
             - Path=/api/v1/public/registration/**
+        # Before tenant-service's /api/v1/public/**: anyone checks a statement of result by its code (B6).
+        - id: results-public
+          uri: http://${RESULTS_HOST:127.0.0.1}:9312
+          predicates:
+            - Path=/api/v1/public/results/**
         - id: identity-service
           uri: http://${IDENTITY_HOST:127.0.0.1}:9301
           predicates:
@@ -73,6 +78,11 @@ spring:
           uri: http://${CBT_HOST:127.0.0.1}:9311
           predicates:
             - Path=/api/v1/cbt/**,/api/v1/dev/cbt/**,/api-docs/cbt
+        # B6 results: score sheets, the approval chain, changes, publishing, holds, the portal sync, the student's results.
+        - id: results-service
+          uri: http://${RESULTS_HOST:127.0.0.1}:9312
+          predicates:
+            - Path=/api/v1/results/**,/api/v1/dev/results/**,/api-docs/results
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -106,6 +116,8 @@ springdoc:
         url: /api-docs/exam
       - name: cbt-service
         url: /api-docs/cbt
+      - name: results-service
+        url: /api-docs/results
 
 management:
   endpoints:

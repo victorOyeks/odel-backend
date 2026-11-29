@@ -9,8 +9,8 @@ ENV_FILE=$ROOT/.env.dev
 DB_NAME=${DB_NAME:-odel}
 DB_USER=${DB_USER:-odel_user}
 DEPLOY_USER=${DEPLOY_USER:-$USER}
-SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service cbt-service)
-SCHEMAS=(app identity tenant notification academic student payment registration content live exam cbt)
+SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service cbt-service results-service)
+SCHEMAS=(app identity tenant notification academic student payment registration content live exam cbt results)
 DOMAINS=(odel-dev.oyeksglobal.com odel-console-dev.oyeksglobal.com odel-api-dev.oyeksglobal.com)
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -133,6 +133,9 @@ ODEL_EXAM_SCRIPTS_READY_AFTER_MINUTES=60
 ODEL_CBT_SLIP_KEY=$(openssl rand -base64 32)
 # cbt-service asks exam-service (:9310) for papers; ODEL_CBT_EXAM_MODE=fake uses only the dev stand-in exams.
 ODEL_CBT_EXAM_MODE=http
+# Results (B6): the university portal. fake = the dev stand-in (rejects matric numbers not in the portal's format, so a retry can be
+# shown); csv = no push, a portal file per batch for the ICT unit. A real portal API joins later behind the same interface.
+ODEL_RESULTS_PORTAL_MODE=fake
 # Dev only: every sign-in code box (authenticator and emailed codes) also accepts this code, next to the real one.
 # identity-service refuses to start if it is set without the dev profile. Never set it in production.
 ODEL_DEV_MASTER_CODE=159753

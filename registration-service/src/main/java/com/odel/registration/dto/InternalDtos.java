@@ -26,4 +26,11 @@ public final class InternalDtos {
     public record CentreMoved(UUID centreId, String centreCode, String centreName) {}
 
     public record CentreMovedResult(int requestsMoved, int registrationsMoved) {}
+
+    /** results-service (B6): a course result that opens (failed) or clears (passed) a carry-over. */
+    public record ResultCourse(UUID studentId, UUID courseId, String courseCode, String courseTitle, int units, int semester, boolean failed) {}
+
+    public record FromResults(String fromSession, List<ResultCourse> items) {}
+
+    public record FromResultsDone(int opened, int cleared) {}
 }
