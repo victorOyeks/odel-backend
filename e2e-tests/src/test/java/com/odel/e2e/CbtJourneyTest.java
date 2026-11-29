@@ -666,6 +666,33 @@ class CbtJourneyTest {
         assertThat(atNew.path("seatNote").isMissingNode() || atNew.path("seatNote").isNull()).isTrue();
         assertThat(atNew.at("/clock/endsAtLabel").asText()).isEqualTo("10:36 am");
         token.put("tunde", atNew.get("token").asText());
+        // A-15 is another computer with nothing saved: the server hands back his answers and where the numbering stands
+        // (seq 1 was refused before the start, 2 and 3 are stored), never a correct answer or a mark
+        assertThat(atNew.get("resumed").asBoolean()).isTrue();
+        assertThat(atNew.get("lastSeq").asInt()).isEqualTo(3);
+        assertThat(atNew.get("ackedThrough").asInt()).isEqualTo(3);
+        assertThat(atNew.get("nextSeq").asInt()).isEqualTo(4);
+        assertThat(atNew.get("missing")).isEmpty();
+        assertThat(atNew.get("answers")).hasSize(2);
+        assertThat(atNew.at("/answers/0/questionId").asText()).isEqualTo("q-o-5");
+        assertThat(atNew.at("/answers/0/answer").toString()).isEqualTo("{\"optionIds\":[\"a\"]}");
+        assertThat(atNew.at("/answers/0/seq").asInt()).isEqualTo(2);
+        assertThat(atNew.at("/answers/1/questionId").asText()).isEqualTo("q-o-6");
+        assertThat(atNew.at("/answers/1/seq").asInt()).isEqualTo(3);
+        assertThat(atNew.get("answers").toString()).doesNotContain("correct").doesNotContain("mark");
+        // he carries on from 4: stored, nothing refused
+        JsonNode on = sync("tunde", List.of(ev(4, "q-o-8", "c", serverNow())), 4, false, null);
+        assertThat(on.get("acked").toString()).isEqualTo("[4]");
+        assertThat(on.get("rejected")).isEmpty();
+        assertThat(on.get("ackedThrough").asInt()).isEqualTo(4);
+        // signing in once more (another computer again) gives the same picture, now with seq 4
+        JsonNode again2 = ok(hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
+        token.put("tunde", again2.get("token").asText());
+        assertThat(again2.get("lastSeq").asInt()).isEqualTo(4);
+        assertThat(again2.get("nextSeq").asInt()).isEqualTo(5);
+        assertThat(again2.get("answers")).hasSize(3);
+        assertThat(again2.at("/answers/2/questionId").asText()).isEqualTo("q-o-8");
+        assertThat(again2.at("/answers/0")).isEqualTo(atNew.at("/answers/0"));
 
         // E-31: 15 minutes for Adeola
         String adeolaId = seat(moved, "A-14").get("candidateId").asText();
@@ -722,7 +749,7 @@ class CbtJourneyTest {
         List<Map<String, Object>> yemiOffline = List.of(ev(4, "q-o-4", "d", nine.plus(Duration.ofMinutes(70))), ev(5, "q-o-5", "d", nine.plus(Duration.ofMinutes(80))));
         // Tunde keeps writing online until his time is up
         clock(nine.plus(Duration.ofMinutes(90 + 7 + 4 + 2)).plusSeconds(30));
-        sync("tunde", List.of(ev(4, "q-o-7", "b", serverNow().minusSeconds(200))), 4, false, null);
+        sync("tunde", List.of(ev(5, "q-o-7", "b", serverNow().minusSeconds(200))), 5, false, null);
         JsonNode j = jobs();
         assertThat(j.get("timeUp").asInt()).isGreaterThanOrEqualTo(1);
         JsonNode cons = ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting), 200);

@@ -85,6 +85,12 @@ public final class CbtDtos {
 
     public record Rejected(int seq, String reason) {}
 
+    /** One stored answer handed back at sign-in (another computer): her latest per question, as the sync posted it, and the seq it came from. */
+    public record StoredAnswer(String questionId, JsonNode answer, int seq, Instant answeredAt) {}
+
+    /** Where the server's copy of her answers stands at sign-in: the browser seeds its store and numbers from {@code nextSeq}. */
+    public record ResumeState(int lastSeq, int ackedThrough, int nextSeq, List<String> missing, List<StoredAnswer> answers) {}
+
     public record SyncOut(List<Integer> acked, int ackedThrough, List<String> missing, List<Rejected> rejected, Instant serverTime, ClockView clock,
                           String state, boolean submitted, String receiptCode, String message) {}
 
