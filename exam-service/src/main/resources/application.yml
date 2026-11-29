@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: exam-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "exam". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=exam,app
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: exam
+  jpa:
+    properties:
+      hibernate.default_schema: exam
+
+server:
+  port: ${EXAM_PORT:9310}
+
+springdoc:
+  api-docs:
+    path: /api-docs/exam
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  exam:
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    # The lecturer is told the theory scripts are ready once an exam has had no new submission for this long.
+    scripts-ready-after-minutes: ${ODEL_EXAM_SCRIPTS_READY_AFTER_MINUTES:60}
+    jobs-enabled: ${ODEL_EXAM_JOBS:true}
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  exam:
+    dev-endpoints: true
