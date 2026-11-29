@@ -108,7 +108,8 @@ Sheets are made the first time a course with registered students is listed (one 
  "rows":[{"studentId","matricNumber","fullName","centre":"Akure Study Centre","programme":"BSC-CSC-ODL",
           "ca":24,"caMax":30,"exam":48,"examMax":70,"examSource":"EXAM|TYPED|NONE","examStatus":"SCORED|ABSENT|INCOMPLETE|AWAITING_THEORY|MARKING|NONE",
           "total":72,"grade":"A","point":5,"decision":null|"ABSENT"|"INCOMPLETE",
-          "missing":[]|["CA","EXAM"],"flag":null|"Exam score missing"|"Absent from the exam"|"No coursework","changed":false}],
+          "missing":[]|["CA","EXAM"],"flag":null|"Exam score missing"|"Absent from the exam"|"No coursework","changed":false,
+          "was":null|{"ca":21,"exam":48,"total":69,"grade":"B","decision":null|"ABSENT"|"INCOMPLETE","at"}}],
  "stats":{"students":168,"complete":166,"missing":2,"passRate":92,"passed":154,"average":58.4,
           "grades":[{"grade":"A","count":31},…,{"grade":"I","count":1}],"label":"154 of 167 passed (92%)"},
  "timeline":[{"action":"SUBMITTED|RETURNED|RESUBMITTED|APPROVED|SENATE_APPROVED|SENATE_NOT_APPROVED|PUBLISHED","step":"HOD","by":"Prof. Kehinde Adeyemi",
@@ -118,6 +119,12 @@ Sheets are made the first time a course with registered students is listed (one 
 ```
 Opening a `DRAFT` or `RETURNED` sheet first reads the class list and the exam scores again (a student who registers late appears; a
 student no longer registered with no score is dropped). Rows are in matric order.
+
+**Changed rows (RS-06b).** Each return (by any step, Senate's "not approved" included) keeps every row as it is at that moment. `changed`
+is `true` when a change request altered the row, **or** when the row differs from what it was at the last return (coursework, exam,
+decision, total or grade); in the second case `was` holds the values at the return (exam on the row's exam scale), so the sheet shows old
+→ new. This is stored on the server: the lecturer sees it while she fixes the sheet, and every approver sees it on the resubmitted sheet
+as it climbs again (and the inbox flags it, below). The next return takes a new snapshot. A row never returned has no `was`.
 
 ### `PUT /results/sheets/{id}/rows/{studentId}` (RS-02 typing, RS-02b/c missing, RS-06b fix)
 `{"ca":24,"exam":null,"decision":null,"note":null}` → the row. Only fields present change; `"ca":null` clears it. `exam` is accepted only when
@@ -149,15 +156,17 @@ force for each programme are frozen on the sheet at this moment. The first step'
 
 ### `GET /results/approvals?semesterId=` (RS-08 HOD inbox, RS-12a dean, RS-13a director, RS-17a Senate recorder)
 ```json
-{"step":"HOD","stepLabel":"Head of Department",
+{"semester":{"id","label":"2026/2027 · 1st semester"},"step":"HOD","stepLabel":"Head of Department",
  "groups":[{"key":"DEPARTMENT:<id>","label":"Department of Computer Science","department":{"id","name"},"faculty":{"id","name"},
+            "semesterId","semesterLabel":"2026/2027 · 1st semester",
             "sheets":[{"id","course":{…},"lecturer":"Dr Funmi Bello","students":168,"passRate":92,"waitingSince","waitingLabel":"2 days",
-                       "flags":["Pass rate 61%"]}],
+                       "flags":["Pass rate 61%","1 incomplete","Changed since the return: 1 student"]}],
             "coursesIn":13,"coursesTotal":14,"students":212,"summary":"13 of 14 courses in · 1 waiting"}],
  "changes":[<change request waiting for this caller>],
  "counts":{"sheets":3,"changes":1}}
 ```
 The groups are departments for `HOD`, faculties' departments for `FACULTY_BOARD`, faculties for `DIRECTOR`, the whole semester for `SENATE`.
+The inbox names its semester (top level and on each group): the web does not need `/results/sheets` for it.
 
 ### `POST /results/sheets/{id}/approve` `{"comment":null}` → the sheet (RS-08b one course; the step moves on).
 ### `POST /results/approvals/approve` (RS-09e confirm, RS-12, RS-13 "Approve …") `{"semesterId","departmentId":null,"facultyId":null,"confirm":true}`
@@ -171,6 +180,16 @@ step. → the sheet / `{"returned":3,"message":"Returned to 3 lecturers"}`. The 
 ### Senate (RS-17, RS-17b) — `REGISTRY` or `ODEL_ADMIN`
 - `GET /results/senate?semesterId=` → `{"waiting":{"sheets":24,"students":3512,"faculties":[{"id","name","sheets":14}]},"decisions":[{"id","decision","minuteRef",
   "meetingOn","comment","recordedBy","at","sheets":24}],"changesToNote":[<applied change request>]}`.
+- `GET /results/senate/waiting?semesterId=` (RS-17a, what goes to the meeting) — Registry, ODeL admin, director, management (others `403`):
+```json
+{"semester":{"id","label"},"sheets":24,"students":3512,"summary":"24 course sheets · 3,512 students · 2 faculties",
+ "faculties":[{"id","name":"Faculty of Science","count":14,"students":2110,
+               "departments":[{"id","name":"Computer Science","count":8,"students":212,
+                               "sheets":[{"id","course":{…},"lecturer","students","passRate","waitingSince","waitingLabel","flags":[]}]}]}]}
+```
+  Faculties and departments by name, sheets by course code (the same sheet item as the inbox). A sheet with no faculty or department is
+  grouped under "Courses with no faculty" / "Courses with no department" (`id` left out). Students are counted once however many sheets
+  they are on. Empty: `sheets:0`, `faculties:[]`, `summary:"Nothing waiting for Senate"`.
 - `POST /results/senate/decisions` `{"semesterId","decision":"APPROVED|NOT_APPROVED","minuteRef":"SEN/2027/04/12","meetingOn":"2027-06-24","comment":null,"sheetIds":null}`
   → the decision. `APPROVED`: every sheet waiting at the Senate step (or just `sheetIds`) becomes `APPROVED` ("Approved by Senate · ready
   to publish"); the director is told. `NOT_APPROVED` (RS-17b): `comment` (what Senate asked for) required; the sheets (all waiting, or
@@ -186,7 +205,7 @@ step. → the sheet / `{"returned":3,"message":"Returned to 3 lecturers"}`. The 
  "students":[{"studentId","matricNumber","fullName","centre","programme",
               "cells":[{"courseId","total":72,"grade":"A","missing":false}],
               "units":18,"gpa":3.28,"cgpa":3.50,"provisional":true,"standing":"GOOD",
-              "flags":["Carry-over: STA 201"],"graduation":null|{"status":"ELIGIBLE","class":"Second class upper","reasons":[]}}],
+              "flags":["Carry-over: STA 201"],"graduation":null|{"status":"ELIGIBLE","degreeClass":"Second class upper","reasons":[]}}],
  "cards":{"students":212,"coursesIn":14,"coursesTotal":14,"passRate":88,"probation":7,"carryOvers":19,"eligibleToGraduate":null|{"eligible":38,"of":46}}}
 ```
   `provisional:true` while the semester is not published (GPA and CGPA as they will be). HOD of the department, the dean of its faculty,
@@ -243,6 +262,13 @@ the past; one schedule per semester (`409 already_scheduled`); the job publishes
 ### `DELETE /results/publish/{id}` (RS-15d "Cancel schedule") → `204`. Audited `RESULTS_PUBLISH_CANCELLED`.
 
 ### Holds (RS-15b, RS-15g)
+- `GET /results/holds/students?q=&semesterId=&size=8` (RS-15g: find the student to hold) → `{"items":[{"id","matricNumber":"WU/ODL/24/021",
+  "fullName":"Adeola Okafor","centre":"Akure Study Centre","programme":"BSC-CSC-ODL","level":200,"held":false}]}`. Matric number (case and
+  spaces ignored; an exact match first) or name (every word, any order); at most 20 (`size`, default 8). `held`: already held for
+  `semesterId` (false without it). `q` under 2 characters → `400 fields.q` "Type at least 2 letters of the name or matric number.". Read
+  only, same roles as placing a hold (others `403 read_only`). It searches the university's student list that a hold is checked against
+  (student-service's internal roster, already read by results-service), so the people who place holds need no access to Students: no
+  new role on student-service, no contact details or other personal data in the answer.
 - `GET /results/holds?semesterId=` → `{"items":[{"id","student":{…},"reason":"CONDUCT|UNIVERSITY","reasonLabel":"Conduct case","note","since","by","status":"ACTIVE|RELEASED"}]}`.
 - `POST /results/holds` `{"studentId","semesterId","reason":"CONDUCT|UNIVERSITY","note":"Exam misconduct panel, case 14"}` → `201` the hold.
   Any other reason → `400 no_fee_holds` "Results are held only for a conduct case or at the university's request, never for fees."
@@ -260,11 +286,20 @@ retry." — or the course is on its "not on the portal" list, set by `PUT /api/v
 file to hand to the ICT unit; downloading it marks its records `SENT_BY_FILE`). A real API joins later behind the same interface.
 - `GET /results/sync?semesterId=` → `{"items":[{"id","kind":"PUBLICATION|CHANGE|RELEASE","createdAt","label","records":3489,"accepted":3477,"rejected":12,"pending":0,"mode":"fake"}],
   "withheld":23,"note":"23 withheld records are sent when released."}`.
-- `GET /results/sync/batches/{id}?status=REJECTED` → the batch with `records:[{"id","student":{…},"courseCode","status":"PENDING|ACCEPTED|REJECTED|SENT_BY_FILE","reason","attempts","lastAttemptAt"}]`.
-- `GET /results/sync/records/{id}` (RS-16c) → the record with its payload, every attempt and `fix` ("Correct the matric number in Students, then retry.").
-- `POST /results/sync/batches/{id}/retry` (every rejected record) · `POST /results/sync/records/{id}/retry` → the batch / record. A retry
-  reads the student's current matric number, so a correction in Students is picked up. `{"message":"Nothing to send · all 3,489 accepted"}`
-  when nothing is rejected.
+- `GET /results/sync/batches/{id}?status=REJECTED` →
+```json
+{"batch":{"id","kind","createdAt","label","records":3489,"accepted":3477,"rejected":12,"pending":0,"sentByFile":0,"mode":"fake"},
+ "records":[{"id","student":{"id","matricNumber","fullName"},"courseCode":"CSC 201","status":"PENDING|ACCEPTED|REJECTED|SENT_BY_FILE",
+             "reason":null|"Matric number WU/ODL/24/021 is not on the university portal. …","fix":null|"Correct the matric number in Students, then retry.",
+             "attempts":2,"lastAttemptAt","acceptedAt":null,"log":[{"at","status","reason"}]}]}
+```
+  `batch` is the list item above (with `sentByFile`); `records` are filtered by `status` when given; `message` only on a retry (below).
+- `GET /results/sync/records/{id}` (RS-16c) → `{"record":{…as in records, with every attempt in log and the fix},"payload":{…the record as
+  it is sent to the portal now (matric number, session, semester, course, scores, grade, GPA, CGPA)}}`.
+- `POST /results/sync/batches/{id}/retry` (every rejected or pending record) → the same `{batch, records, message}`, `records` being the
+  ones just sent again, `message` "12 records accepted" or "1 still rejected: see each record's fix"; with nothing to send, `records:[]` and
+  "Nothing to send · all 3,489 accepted". `POST /results/sync/records/{id}/retry` → the record
+  (as in `records`). A retry reads the student's current matric number, so a correction in Students is picked up.
 - `GET /results/sync/batches/{id}/portal.csv` → `matric_number,full_name,session,semester,course_code,course_title,units,ca,exam,total,grade,point,gpa,cgpa`.
 - Director, ODeL admin, Registry; management reads. Audited `RESULTS_SYNC_RETRIED`.
 
@@ -317,7 +352,8 @@ Before publication: `NOT_YET` with "Your results are being approved. We will tel
 A semester that is not published (or held) → `404 not_published` "Results for this semester are not out yet." / `403 held`.
 ### `GET /results/me/history` (G-03) → `{"items":[{"semesterId"|null,"label":"2025/2026 · 1st semester","level":100,"units":18,"gpa":3.78,"cgpa":3.78,"standing","source":"EARLIER|PLATFORM","open":true}],"cgpa":3.50,"unitsCounted":54}`.
 ### `GET /results/me/progress` (G-04, G-04b) → `{"programme":{…},"level":200,"finalLevel":400,"unitsPassed":51,"unitsRequired":150|null,"percent":34,
-"carryOvers":[{"code":"STA 201","title","units":3,"from":"2026/2027 · 1st semester"}],"graduation":{"status":"NOT_YET|ELIGIBLE|NOT_ELIGIBLE","class":null,"reasons":[],"message"}}`.
+"carryOvers":[{"code":"STA 201","title","units":3,"from":"2026/2027 · 1st semester"}],"graduation":{"status":"NOT_YET|ELIGIBLE|NOT_ELIGIBLE","degreeClass":null|"Second class upper","reasons":[],"message"}}`.
+The class of degree is `degreeClass` everywhere (broadsheet, progress, graduation list).
 ### `GET /results/me/semesters/{semesterId}/statement.pdf` (G-02b, G-02e) — A4, university header, her details, courses with CA, exam,
 total, grade and point, GPA, CGPA, standing, "Amended 1 Jul 2027; replaces the statement of 28 Jun" when amended, and the verification
 code with the check address (`<portal>/verify-results`: the web page asks for the code and calls the public check below).
@@ -393,17 +429,17 @@ so the trail can be filtered.
 | RS-01 My result sheets | `GET /results/sheets?semesterId=` |
 | RS-02 / RS-02b / RS-02c score sheet, missing scores | `GET /results/sheets/{id}`, `PUT …/rows/{studentId}` (CA, exam where none, decision), CA upload (`…/ca/upload-link`, `…/ca/check`, `…/ca/uploads/{id}/confirm`, `…/ca/template.csv`) |
 | RS-03 preview · RS-04 confirm | the sheet's `stats`; `POST …/submit {confirm:true}` |
-| RS-05 / RS-05b submitted · RS-06 / 06b / 06c returned, fix, resubmit | `GET /results/sheets/{id}` (`timeline`, `returned`); `PUT …/rows/…`; `POST …/submit {answer}` |
+| RS-05 / RS-05b submitted · RS-06 / 06b / 06c returned, fix, resubmit | `GET /results/sheets/{id}` (`timeline`, `returned`, rows' `changed` / `was`); `PUT …/rows/…`; `POST …/submit {answer}` |
 | RS-07 request a change · RS-07b my requests | `POST /results/sheets/{id}/changes`, `POST /results/changes/evidence-link`, `GET /results/changes` |
-| RS-08 HOD inbox · RS-08b course sheet · RS-08c/d | `GET /results/approvals`, `GET /results/sheets/{id}`, `POST …/approve`, `POST …/return` |
+| RS-08 HOD inbox · RS-08b course sheet · RS-08c/d | `GET /results/approvals` (with its `semester`), `GET /results/sheets/{id}` (rows changed since the return), `POST …/approve`, `POST …/return` |
 | RS-09 / 09c / 09d broadsheets · RS-09e approve | `GET /results/broadsheet` (+ `.csv`, `graduation.csv`), `POST /results/approvals/approve {departmentId}` |
 | RS-10 return · RS-12b / RS-13b returns | `POST /results/approvals/return` |
 | RS-11 / 11b / 11c change decisions | `GET /results/changes`, `POST /results/changes/{id}/approve|sign-off|decline` |
 | RS-12 / 12a faculty board · RS-13 / 13a director | `GET /results/approvals`, `GET /results/summary`, `POST /results/approvals/approve {facultyId}` |
 | RS-14 audit trail | `GET /results/audit` |
-| RS-15 / 15b / 15c / 15d / 15e / 15g publish, holds, schedule | `GET|POST /results/publish`, `DELETE /results/publish/{id}`, `GET|POST /results/holds`, `POST /results/holds/{id}/release` |
+| RS-15 / 15b / 15c / 15d / 15e / 15g publish, holds, schedule | `GET|POST /results/publish`, `DELETE /results/publish/{id}`, `GET|POST /results/holds`, `GET /results/holds/students?q=` (find the student), `POST /results/holds/{id}/release` |
 | RS-16 / 16b / 16c / 16d portal sync | `GET /results/sync`, `GET /results/sync/batches/{id}`, `GET /results/sync/records/{id}`, retries, `portal.csv` |
-| RS-17 / 17a / 17b / 17c Senate | `GET /results/senate`, `POST /results/senate/decisions`, `POST /results/senate/changes/note` |
+| RS-17 / 17a / 17b / 17c Senate | `GET /results/senate` (counts, decisions, changes to note), `GET /results/senate/waiting` (the sheets, by faculty and department), `POST /results/senate/decisions`, `POST /results/senate/changes/note` |
 | Settings (approval order) | `GET|PUT /results/settings` |
 | G-01 / G-01b / G-01c hub, held | `GET /results/me` |
 | G-02 / G-02c / G-02d / E-34 semester | `GET /results/me/semesters/{id}` |
