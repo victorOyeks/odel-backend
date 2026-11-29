@@ -21,6 +21,9 @@ class ScopeRulesTest {
         assertThat(ScopeRules.allowed(Role.LECTURER)).contains(ScopeType.COURSE, ScopeType.DEPARTMENT);
         assertThat(ScopeRules.allowed(Role.CENTRE_COORDINATOR)).containsExactly(ScopeType.CENTRE);
         assertThat(ScopeRules.allowed(Role.HOD)).containsExactly(ScopeType.DEPARTMENT);
+        assertThat(ScopeRules.allowed(Role.INVIGILATOR)).containsExactly(ScopeType.CENTRE);
+        assertThat(ScopeRules.role("Invigilator")).contains(Role.INVIGILATOR);
+        assertThat(ScopeRules.invitationLabel(Role.INVIGILATOR, ScopeType.CENTRE, "Akure Study Centre")).isEqualTo("Invigilator for Akure Study Centre");
         assertThat(ScopeRules.allowed(Role.ODEL_ADMIN)).containsExactly(ScopeType.UNIVERSITY);
     }
 

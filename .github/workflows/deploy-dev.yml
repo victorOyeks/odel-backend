@@ -31,7 +31,7 @@ jobs:
         env:
           REQUESTED: ${{ github.event.inputs.services }}
         run: |
-          all='["api-gateway","identity-service","tenant-service","notification-service","academic-service","student-service","payment-service","registration-service","content-service","live-service","exam-service"]'
+          all='["api-gateway","identity-service","tenant-service","notification-service","academic-service","student-service","payment-service","registration-service","content-service","live-service","exam-service","cbt-service"]'
           if [ -z "$REQUESTED" ] || [ "$REQUESTED" = "all" ]; then
             echo "services=$all" >> "$GITHUB_OUTPUT"
           else
@@ -82,6 +82,8 @@ jobs:
 
             exam-service:
               - 'exam-service/**'
+            cbt-service:
+              - 'cbt-service/**'
               - 'common/**'
 
       - id: pick
@@ -156,7 +158,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-        # Restart order: tenant (the gateway and identity ask it about universities) → identity → academic → student → payment → registration → content → live → exam → notification → gateway.
+        # Restart order: tenant (the gateway and identity ask it about universities) → identity → academic → student → payment → registration → content → live → exam → cbt → notification → gateway.
         # Each service gets a health-checked restart with automatic rollback if it doesn't come back up.
         # Bots flood the box's SSH (MaxStartups), so a connection may be reset before it starts: retry only when the
         # connection itself failed (ssh exit 255), never after the script ran.
@@ -186,6 +188,7 @@ jobs:
           health_urls["content-service"]="http://127.0.0.1:9308/actuator/health"
           health_urls["live-service"]="http://127.0.0.1:9309/actuator/health"
           health_urls["exam-service"]="http://127.0.0.1:9310/actuator/health"
+          health_urls["cbt-service"]="http://127.0.0.1:9311/actuator/health"
 
           ordered=(
             tenant-service
@@ -197,6 +200,7 @@ jobs:
             content-service
             live-service
             exam-service
+            cbt-service
             notification-service
             api-gateway
           )

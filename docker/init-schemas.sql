@@ -10,3 +10,4 @@ create schema if not exists registration;
 create schema if not exists content;
 create schema if not exists live;
 create schema if not exists exam;
+create schema if not exists cbt;

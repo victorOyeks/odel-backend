@@ -21,6 +21,6 @@ final class Guard {
     /** Lists other screens need (sessions, structure, courses, centres): any university staff role. */
     static void staff(CurrentUser cu) {
         Access.require(cu, Role.MANAGEMENT, Role.ODEL_DIRECTOR, Role.ODEL_ADMIN, Role.CENTRE_COORDINATOR, Role.LECTURER,
-                Role.FACILITATOR, Role.EXAM_OFFICER, Role.HOD, Role.DEAN, Role.REGISTRY, Role.COUNSELLOR);
+                Role.FACILITATOR, Role.EXAM_OFFICER, Role.HOD, Role.DEAN, Role.REGISTRY, Role.COUNSELLOR, Role.INVIGILATOR);
     }
 }

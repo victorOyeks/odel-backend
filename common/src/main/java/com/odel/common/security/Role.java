@@ -15,6 +15,8 @@ public enum Role {
     LECTURER("Lecturer"),
     FACILITATOR("Facilitator"),
     EXAM_OFFICER("Exam officer"),
+    /** Runs CBT sittings at a study centre on exam day (B5; scope CENTRE). */
+    INVIGILATOR("Invigilator"),
     HOD("Head of Department"),
     DEAN("Dean"),
     REGISTRY("Registry officer"),

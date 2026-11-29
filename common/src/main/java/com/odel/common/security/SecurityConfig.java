@@ -47,7 +47,9 @@ public class SecurityConfig {
                             // The dev stand-ins for Google's consent page and the fake Meet (B4, dev profile only).
                             "/api/v1/dev/live/**",
                             // The dev stand-ins for cbt-service's internal calls to exam-service (B5, dev profile only).
-                            "/api/v1/dev/exam/**"))
+                            "/api/v1/dev/exam/**",
+                            // The CBT exam hall (B5): no cookie, the attempt token travels in X-Cbt-Token; and the dev CBT stand-ins.
+                            "/api/v1/cbt/hall/**", "/api/v1/dev/cbt/**"))
             // SAMEORIGIN, not Spring's DENY: the portal shows course PDFs inline in an iframe, and in dev they come from this origin
             // (/api/v1/dev/storage). In production they come from R2 (another origin, which sends no X-Frame-Options).
             .headers(h -> h.frameOptions(f -> f.sameOrigin()))
@@ -74,6 +76,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/v1/content/webhooks/**").permitAll()
                     // Google's redirect after a lecturer connects her account (B4): on the API host, no session; the state decides.
                     .requestMatchers("/api/v1/live/google/callback").permitAll()
+                    // The CBT exam hall (B5): candidates sign in at the seat with matric number and slip code, then use the attempt token.
+                    .requestMatchers("/api/v1/cbt/hall/**").permitAll()
                     .requestMatchers("/api/v1/session", "/api/v1/session/**", "/api/v1/auth/mfa/**",
                             "/api/v1/auth/sign-out", "/api/v1/me/active-role").authenticated()
                     .requestMatchers("/api/v1/platform/**").hasAuthority("ROLE_SUPER_ADMIN")

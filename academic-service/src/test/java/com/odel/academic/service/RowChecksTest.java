@@ -43,8 +43,8 @@ class RowChecksTest {
 
     @Test
     void centresAndRooms() {
-        assertThat(CentreService.checkCentre(new CentreIn("Akure Study Centre", "AKR", "Oba Adesida Road", "Ondo", "0803 123 4567"))).isEmpty();
-        assertThat(CentreService.checkCentre(new CentreIn("", "A", null, "Atlantis", "12345"))).containsOnlyKeys("name", "code", "state", "phone");
+        assertThat(CentreService.checkCentre(new CentreIn("Akure Study Centre", "AKR", "Oba Adesida Road", "Ondo", "0803 123 4567", null))).isEmpty();
+        assertThat(CentreService.checkCentre(new CentreIn("", "A", null, "Atlantis", "12345", null))).containsOnlyKeys("name", "code", "state", "phone");
         assertThat(CentreService.checkRoom(new RoomIn("Room 1", 30, 30))).isEmpty();
         assertThat(CentreService.checkRoom(new RoomIn("Room 1", 30, 31))).containsEntry("computers", "A room cannot have more computers than seats.");
     }

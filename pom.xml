@@ -31,6 +31,7 @@
         <module>content-service</module>
         <module>live-service</module>
         <module>exam-service</module>
+        <module>cbt-service</module>
         <module>e2e-tests</module>
     </modules>
 

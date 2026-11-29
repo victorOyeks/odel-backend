@@ -19,4 +19,5 @@
     <include file="db/changelog/010-console-password-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/011-live-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/012-exam-templates.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/013-cbt-templates.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

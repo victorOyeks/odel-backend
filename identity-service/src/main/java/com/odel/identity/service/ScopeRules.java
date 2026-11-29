@@ -14,14 +14,15 @@ public final class ScopeRules {
     private ScopeRules() {}
 
     public static final Set<Role> GIVABLE = Set.of(Role.LECTURER, Role.FACILITATOR, Role.EXAM_OFFICER, Role.CENTRE_COORDINATOR, Role.HOD,
-            Role.DEAN, Role.ODEL_DIRECTOR, Role.ODEL_ADMIN, Role.MANAGEMENT, Role.REGISTRY, Role.COUNSELLOR);
+            Role.DEAN, Role.ODEL_DIRECTOR, Role.ODEL_ADMIN, Role.MANAGEMENT, Role.REGISTRY, Role.COUNSELLOR,
+            Role.INVIGILATOR);
 
     private static final List<ScopeType> TEACHING = List.of(ScopeType.UNIVERSITY, ScopeType.FACULTY, ScopeType.DEPARTMENT, ScopeType.COURSE);
 
     public static List<ScopeType> allowed(Role role) {
         return switch (role) {
             case LECTURER, FACILITATOR, EXAM_OFFICER -> TEACHING;
-            case CENTRE_COORDINATOR -> List.of(ScopeType.CENTRE);
+            case CENTRE_COORDINATOR, INVIGILATOR -> List.of(ScopeType.CENTRE);
             case HOD -> List.of(ScopeType.DEPARTMENT);
             case DEAN -> List.of(ScopeType.FACULTY);
             default -> List.of(ScopeType.UNIVERSITY);
