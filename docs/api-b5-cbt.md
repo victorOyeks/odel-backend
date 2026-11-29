@@ -1,0 +1,370 @@
+# API contract · B5 Exams and CBT · timetable, seats, exam hall (cbt-service)
+
+The exam officer puts an exam (built in exam-service) on the timetable at a time and at the study centres that run CBT; the platform
+books every registered student of the course at their centre, checks the rooms' working computers, finds students with two exams at
+once (carry-overs) and offers a second slot when a centre has more students than computers. The centre coordinator seats the
+candidates (A-01 …) and confirms; each eligible candidate gets an exam slip with a seat and a slip code (K7Q-2MX). On exam day the
+candidate signs in at a computer with her matric number and slip code, the paper is downloaded once and kept in the browser, every
+answer is saved in the browser and synced with a sequence number, and the server's clock rules. The invigilator (or coordinator)
+runs the room from the exam-day console. Marking happens in exam-service: cbt-service hands each finished attempt over.
+
+Design: staff Q (XO-07 … XO-08c, XO-10, XO-10b), R/T (CO-01 … CO-07), student S, T2 (X-01 … X-16b, E-22 … E-31). Backlog D5
+B8 (partly), B9, B10, B14, B16, B17, B24. Owner decisions of 29 Nov 2026 apply (browser-only offline, `INVIGILATOR` role, "Runs CBT"
+switch, CBT and paper modes only, email + bell + push).
+
+Same conventions as `docs/api-b0.md`: paths start with `/api/v1`, `X-Odel-Host` on every call, CSRF header on every non-GET (except
+the exam hall, below), errors `{"error","message","fields"}`, lists `{"items",…}`, dates `YYYY-MM-DD` and clock times `HH:mm` in
+**Africa/Lagos**, instants ISO-8601 UTC, every instant shown to people also comes with a label ("Mon 12 Apr · 9:00 am").
+Ids from another university → `404`.
+
+## Service and routes
+
+| Service | Port | Schema | Gateway prefixes |
+|---|---|---|---|
+| `cbt-service` (new) | 9311 | `cbt` | `/api/v1/cbt/**`, `/api/v1/dev/cbt/**` (dev profile only), `/api-docs/cbt` |
+| `academic-service` | 9304 | `academic` | centre `runsCbt` switch (changelog `002-centre-runs-cbt.sql`), new internal `GET /internal/academic/cbt/centres` |
+| `identity-service` | 9301 | `identity` | new role `INVIGILATOR` (scope `CENTRE`), givable on People & roles and invitations |
+| `notification-service` | 9303 | `notification` | changelog `013-cbt-templates.sql` |
+| common | | | `Role.INVIGILATOR`; `/api/v1/cbt/hall/**` public and CSRF-exempt (token header) |
+
+## Words
+
+- **Exam**: built in exam-service (course, semester, mode `CBT` or `PAPER`, duration, questions). cbt-service reads it.
+- **Slot** (a timetable entry): one exam at one start time (CSC 201 · Mon 12 Apr · 9:00 – 10:30 am). Kinds: `REGULAR`, `SPECIAL`
+  (students moved out of a clash or out of a full centre), `MAKEUP` (absentees booked again). Status `DRAFT → PUBLISHED`, or `CANCELLED`.
+- **Sitting**: one room at one centre for one slot (Akure Study Centre · Room 1). The console runs one sitting.
+  Status `SCHEDULED → RUNNING ⇄ PAUSED → ENDED`.
+- **Candidate**: a student booked for a slot at a centre, with a seat once the coordinator seats her.
+- **Working seats**: a room's computers (from academic-service) minus the seats marked out of order here (A-27). Seat labels are
+  the room's letter (rooms of a centre in name order: A, B, C…) and a number: `A-01 … A-40`. Paper sittings use the room's seats.
+- **Runs CBT**: a centre switch in academic-service; only those centres' rooms take CBT sittings.
+- **Eligible**: registered for the course in that semester (registration-service) **and** the semester fee `PAID`
+  (payment-service). `NOT_PAID` and `NOT_REGISTERED` candidates are never seated, get no slip and cannot sign in (E-22).
+- **Slip code**: 6 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0/O, 1/I/L), shown `K7Q-2MX`; one per candidate per
+  slot, unique in the slot. The server keeps only a keyed hash (HMAC-SHA256); the code itself is derived again from a server key
+  when the student's slip is printed, so nothing in the database reveals it. Not covered by the dev master code.
+- **Attempt**: a candidate's CBT exam from her first sign-in to submission. Its **receipt code** (`CBT-8Q4K-2219`) is made at the
+  first sign-in and kept in the browser with the paper, so it can be shown even when the exam is submitted offline (X-16b).
+- **Clock**: the server's. A candidate's exam ends at `room started + duration + room pauses + her extra time + her own pauses`
+  ("your time ends with the room": a late sign-in does not get more time).
+
+## Who may call
+
+| Who | What |
+|---|---|
+| `EXAM_OFFICER`, `ODEL_ADMIN` | the timetable (every exam of the university: rooms and clashes cross departments), make-ups, moving a booking to another centre, exam day at all centres (XO-10), every console read-only plus "move a candidate here" |
+| `CENTRE_COORDINATOR` | the centres she coordinates this session (academic staffing): seats, invigilators, out-of-order seats, attendance sheet, the console |
+| `INVIGILATOR` | the centres of her `INVIGILATOR` roles: the console (start, pause, resume, incidents, extra time, move, end) and the seat list |
+| `ODEL_DIRECTOR`, `MANAGEMENT` | read only: timetable and exam day |
+| `STUDENT` | `/cbt/me/**`: her own timetable and slip |
+| the exam hall (no session) | `/cbt/hall/**`: matric number + slip code, then the attempt token in `X-Cbt-Token` |
+
+A coordinator or invigilator on another centre → `403 not_your_centre` "This sitting is at Lagos (Ikeja) Study Centre. You can only
+run sittings at your own centre." Read-only staff asking for a change → `403 read_only`.
+
+---
+
+## 1. Centres that run CBT (academic-service)
+
+- `GET /academic/centres` and `/academic/centres/{id}` add `"runsCbt":true`.
+- `PUT /academic/centres/{id}` takes `"runsCbt":true|false` (omitted = unchanged). Audited `CENTRE_UPDATED` ("… · Runs CBT: on").
+- Changelog `002-centre-runs-cbt.sql` adds the column and turns it on for centres that already have computers (so Akure and Lagos
+  (Ikeja) on dev are on without a manual step); the ODeL admin switches it per centre.
+- `GET /cbt/centres?semesterId=` (cbt-service, staff) → `{"items":[{"id","name","code","runsCbt":true,"rooms":[{"id","name","letter":"A",
+  "seats":40,"computers":40,"outOfOrder":["A-27"],"workingSeats":39}],"workingSeats":69,"students":34}]}`.
+- `PUT /cbt/rooms/{roomId}/out-of-order` `{"seats":["A-27"],"note":"Monitor broken"}` (coordinator of the room's centre, ODeL admin)
+  → the room. Seats must exist (`400` "A-41 is not a seat in Room 1 (A-01 to A-40)."). A seat already given to a candidate in a sitting
+  not yet ended → `409 seat_in_use` "A-27 is given to Adeola Okafor for CSC 201. Move her first."
+
+## 2. Timetable (exam officer · XO-07, XO-07b, XO-07c, XO-08, XO-08b, XO-08c, B24)
+
+### `GET /cbt/exams?semesterId=` (the Exam select)
+`{"items":[{"id","course":{"id","code","title"},"semesterId","mode":"CBT|PAPER","durationMinutes":90,"title","status":"PUBLISHED",
+"slots":[{"id","label":"Mon 12 Apr · 9:00 am","kind","status"}],"candidates":168}]}` — exams from exam-service (`status` as it says).
+
+### `POST /cbt/slots/check` (the drawer, as she picks) → the plan, nothing saved
+```json
+{"examId":"…","date":"2027-04-12","startTime":"09:00","centreIds":null,"centreMoves":[{"fromCentreId","toCentreId"}],"kind":"REGULAR"}
+```
+`centreIds` null = every centre with students of the course (CBT: only centres that run CBT). → 
+```json
+{"exam":{"id","course","mode","durationMinutes"},"startsAt","endsAt","label":"Mon 12 Apr · 9:00 – 10:30 am",
+ "candidates":168,"eligible":160,"notPaid":8,
+ "centres":[{"centre":{"id","name","code"},"candidates":34,"workingSeats":30,"shortBy":4,
+            "rooms":[{"id","name","workingSeats":30,"busyWith":null}],
+            "suggestion":{"date":"2027-04-12","startTime":"11:00","label":"Mon 12 Apr · 11:00 am","workingSeats":30}}],
+ "withoutCbtCentre":[{"centre":{"id","name"},"students":12,"message":"12 students at Ondo Study Centre: their centre does not run CBT. Send them to a centre that does."}],
+ "clashes":[{"student":{"id","matricNumber","fullName"},"centre","with":{"slotId","course":"CSC 103","label":"Mon 12 Apr · 9:00 am"}}],
+ "clashCount":18,"problems":["4 more students than working computers at Akure Study Centre","18 students have another exam at this time"],
+ "ok":false}
+```
+A room is busy when another slot's sitting uses it at an overlapping time (`busyWith` "CSC 103 · 9:00 – 10:30 am"). Capacity per
+centre = working seats of its free rooms (CBT: computers; paper: seats).
+
+### `POST /cbt/slots` (XO-08 "Save sitting")
+The check's body plus:
+- `"overflow":{"date","startTime"}` — when a centre is short, the last candidates by matric order go to a `SPECIAL` slot at that time
+  (same exam, same centres). Without it and short → `409 over_capacity` with the plan.
+- `"clashSlot":{"date","startTime"}` — students with another exam at this time go to a `SPECIAL` slot (XO-08b). Without it and
+  clashes → `409 clash` with the plan ("18 students have another exam at this time. Move them to a special slot.").
+- `"candidateIds":[…]` with `"kind":"MAKEUP"`: the absent candidates to book again (section 6).
+→ `201` `{"slot":Slot,"created":[Slot…],"message":"CSC 201 timetabled at 3 centres · 168 candidates · 18 in a special slot"}`.
+Not a CBT/PAPER exam, a time in the past, a date outside the semester (warning only), `400 invalid` with `fields`.
+
+### Slot
+```json
+{"id","exam":{"id","title","mode"},"course":{"id","code","title"},"semesterId","kind":"REGULAR|SPECIAL|MAKEUP","parentSlotId",
+ "status":"DRAFT|PUBLISHED|CANCELLED","startsAt","endsAt","durationMinutes","date","startTime","label":"Mon 12 Apr · 9:00 – 10:30 am",
+ "lateUntilLabel":"9:30 am","candidates":168,"seated":150,"notEligible":8,"absent":0,"submitted":0,
+ "centres":[{"centre":{"id","name","code"},"candidates":34,"seated":34,"seatsConfirmed":true,"sittings":[{"id","room","status"}]}],
+ "publishedAt","publishedByName","clash":false}
+```
+
+### `GET /cbt/slots?semesterId=&from=&to=&examId=` (XO-07 calendar) → `{"items":[Slot…]}` (no per-centre detail).
+### `GET /cbt/slots/{id}` → Slot with centres.
+### `PATCH /cbt/slots/{id}` `{"date","startTime","message"}` (B24 "Edit a sitting") → the Slot, `message` "Moved · 168 students told".
+Refused once a sitting has started (`409 started`). Rooms are checked again (`409 room_busy`).
+### `DELETE /cbt/slots/{id}` `{"message"}` → `204`; `CANCELLED`, students told if it was published. Refused once started.
+### `POST /cbt/slots/{id}/publish` → the Slot, `message` "Published · 160 students told · 8 not eligible told to pay".
+Re-reads the class list (new registrations booked, dropped courses withdrawn) and eligibility. Students get **cbt.timetable_published**
+("seat to follow"); not-paid students **cbt.not_eligible**; each centre's coordinator **cbt.allocate_seats**.
+
+## 3. Seats (coordinator · CO-01, CO-02, CO-02b, CO-02c, CO-03, B9, B14)
+
+### `GET /cbt/centre/slots?centreId=&semesterId=` (CO-01) → `{"items":[{"slot":Slot (no centres),"centre","candidates":34,
+"seated":0,"notEligible":2,"state":"NEEDS_SEATS|SEATS_GIVEN|RUNNING|ENDED","label":"Needs allocating"}]}`. Default centre: hers
+(the first when she has several; `centreId` picks).
+
+### `GET /cbt/slots/{slotId}/centres/{centreId}` (CO-02) → `{"slot","centre","candidates":34,"eligible":32,"notEligible":[…],
+"rooms":[{"room","sitting":{"id"}|null,"workingSeats":30,"seated":30,"invigilators":[{"id","fullName"}]}],"unseated":[Candidate…],
+"seatsConfirmed":false,"shortBy":4,"message":"4 more candidates than working computers. Ask the exams unit for a second slot."}`
+
+### `POST /cbt/slots/{slotId}/centres/{centreId}/seat` `{"roomIds":null}` (CO-02 "Allocate seats")
+Seats every eligible, not yet seated candidate by matric order into the rooms' working seats (free rooms only; `roomIds` limits and
+orders the rooms; a room not yet used gets a sitting). Candidates already seated keep their seat. → the CO-02 view, `message`
+"32 seated in Room 1 · 2 not eligible". More than fit → the rest stay in `unseated` with the CO-02b message (still `200`).
+
+### `GET /cbt/sittings/{id}/seats` (CO-02c seat list) → `{"sitting","items":[{"seat":"A-14","candidate":Candidate|null,"outOfOrder":false}]}`
+### `PUT /cbt/candidates/{id}/seat` `{"sittingId","seat":"A-36"}` → Candidate. Before the sitting starts (on the day use the console's move).
+Seat taken → `409 seat_taken`; out of order → `409 seat_out_of_order`; not eligible → `409 not_eligible`.
+### `POST /cbt/slots/{slotId}/centres/{centreId}/confirm` (CO-02 "Confirm seats")
+Issues slips to every seated eligible candidate (a slip code each) and sends **cbt.seats_ready** with the slip PDF attached →
+`{"slipsIssued":32,"message":"Seats confirmed · 32 slips sent"}`. Seats changed later send that candidate a new slip (same code).
+### `PUT /cbt/sittings/{id}/invigilators` `{"userIds":[…]}` (B9) → the sitting. People must hold `INVIGILATOR` (or `CENTRE_COORDINATOR`)
+for the centre (`400` "Mr Dele Ojo is not an invigilator at Akure Study Centre. Give him the role on People & roles first.").
+`GET /cbt/centres/{centreId}/invigilators` → `{"items":[{"id","fullName","email"}]}` (the picker).
+### `GET /cbt/sittings/{id}/attendance-sheet.pdf` (CO-03) — seat, matric, name, signature column, two invigilator lines.
+### `PUT /cbt/sittings/{id}/attendance` `{"present":["candidateId"…],"scriptsTo":"Dr Grace Ige"}` (paper sittings, CO-07) → the sitting's
+candidates `PRESENT`/`ABSENT`; the sitting is `ENDED`.
+
+### Candidate
+```json
+{"id","student":{"id","matricNumber","fullName"},"centre":{"id","name","code"},"sittingId","room":"Room 1","seat":"A-14",
+ "eligibility":"ELIGIBLE|NOT_PAID|NOT_REGISTERED","eligibilityLabel":"Fee not paid",
+ "state":"NOT_ELIGIBLE|SEAT_TO_FOLLOW|SEATED|SIGNED_IN|WRITING|OFFLINE|PAUSED|SUBMITTED|AWAITING_SYNC|ABSENT|MOVED",
+ "slipIssued":true,"extraMinutes":0,"absenceReason":null,"makeupSlotId":null}
+```
+
+## 4. Student (X-01, X-01b, X-01c, X-01d, X-03, E-22)
+
+### `GET /cbt/me/timetable?semesterId=`
+```json
+{"semester":{"id","label":"2026/2027 · 1st semester"},"eligible":true,
+ "notice":null | "Pay your 2026/2027 · 1st semester fee to get your exam slip and a seat.",
+ "items":[{"slotId","candidateId","course":{"code","title"},"mode":"CBT","kind","date","label":"Mon 12 Apr · 9:00 – 10:30 am",
+   "centre":"Akure Study Centre","room":"Room 1","seat":"A-14","seatLabel":"Seat A-14" | "Seat to follow",
+   "state":"SEAT_TO_FOLLOW|SEATED|SUBMITTED|ABSENT|NOT_ELIGIBLE|MOVED|UPCOMING_MAKEUP",
+   "receiptCode":"CBT-8Q4K-2219","submittedLabel":"Submitted Mon 10:22 am","makeup":{"label":"Sat 24 Apr · 9:00 am"}|null,
+   "next":true}],
+ "slip":{"available":true,"reason":null}}
+```
+Only published slots. A `MOVED` row points at its new slot (special, make-up or another centre).
+
+### `GET /cbt/me/slip?semesterId=` → `{"student","semesterLabel","rows":[{"course","label","centre","room","seat","slipCode":"K7Q-2MX"}],"notes":[…]}`
+### `GET /cbt/me/slip.pdf?semesterId=` (X-03) → the slip, every exam in the semester (paper rows have no code).
+Not eligible for any exam → `409 not_eligible` "Pay your 2026/2027 · 1st semester fee first. Your slip and seat follow within a day."
+No seats given yet → the slip shows "Seat to follow · by Fri 9 Apr" (still downloadable, no code until seats are confirmed).
+
+## 5. Exam hall (X-10 … X-16b, E-25 … E-31) — no session
+
+The hall computers open the room's **hall link** `https://<university>/exam-hall?room=<hallKey>` (on the console; the invigilator opens
+it on every computer before the exam, optionally `&seat=A-14`). Calls carry `X-Odel-Host`; after sign-in, `X-Cbt-Token: <token>`.
+No CSRF header is needed (no cookie is used). Times are the server's: every answer carries `serverTime` so the browser keeps an offset.
+
+### `GET /cbt/hall/rooms/{hallKey}` → `{"centre","room","serverTime","sitting":{"id","course","label","status","startsAt","lateUntil"}|null,
+"next":{…}|null,"message":"CSC 201 starts at 9:00 am. Sign-in opens at 8:00 am."}` (`404` unknown key: "This computer is not set up for an exam room. Ask the invigilator.")
+
+### `POST /cbt/hall/sign-in` `{"hallKey","matricNumber":"WU/ODL/24/0153","slipCode":"K7Q-2MX","seat":"A-14","deviceId":"…"}` (X-10)
+→ `200`
+```json
+{"token":"…","attemptId","candidate":{"fullName":"Adeola Okafor","matricNumber","seat":"A-14","photoUrl":null},
+ "exam":{"course":"CSC 201 · Data Structures","durationMinutes":90,"label":"Mon 12 Apr · 9:00 – 10:30 am"},
+ "receiptCode":"CBT-8Q4K-2219","resumed":false,"pausedSecondsCredited":0,"seatNote":null | "Your seat is A-14. Please move to it.",
+ "clock":Clock,"serverTime"}
+```
+Signing in again on the same attempt (a reload, a power cut on this computer E-30, or another computer after a move) gives a new token
+and revokes the old one; `resumed:true`. **Clock after a power cut (owner decision, automatic on return):** when she signs in again,
+the time since the server last heard from her is given back (`pausedSecondsCredited`, at most `ODEL_CBT_MAX_AUTO_PAUSE_MINUTES`, 30, per
+exam; more needs extra time from the invigilator). A browser that only lost the internet keeps running: she keeps writing and her clock
+keeps running, so nothing is credited. A candidate moved by the invigilator is paused from the move until she signs in at the new seat.
+Errors (all `4xx` with plain words):
+- `wrong_details` (`401`) "That matric number and slip code do not match. Check your slip, or ask the invigilator." — 5 tries per
+  matric number per 15 minutes, then `429 too_many_tries` "Too many tries. Ask the invigilator to help you sign in."
+- `wrong_centre` (`409`, E-29) "You are booked at Lagos (Ikeja) Study Centre · Room 1 for CSC 201, Mon 12 Apr 9:00 am. Ask the invigilator: only the exams unit can move you." with `booked`.
+- `wrong_room` (`409`) "Your seat is A-14 in Room 1. Please go to Room 1." (same centre, other room).
+- `wrong_slot` (`409`) "Your CSC 201 exam is Mon 12 Apr at 9:00 am. Sign-in opens at 8:00 am." (too early or another day).
+- `sign_in_closed` (`409`, X-10b) "Sign-in closed at 9:30 am. Please see the invigilator."
+- `not_eligible` (`403`, E-22) "You cannot sit this exam: your 2026/2027 · 1st semester fee is not paid." / "…you are not registered for CSC 201."
+- `already_submitted` (`409`) "You have already submitted CSC 201. Your receipt is CBT-8Q4K-2219."
+- `session_ended` (`409`) "This exam has ended."
+
+### `GET /cbt/hall/paper` → the candidate's paper (once per attempt from exam-service, then the same copy every time)
+`{"attemptId","paperId","version","checksum","paper":{…as exam-service gives it, no answers…},"receiptCode","clock":Clock}`.
+Allowed from sign-in (before the start, so it is cached first). The browser shows questions only once `clock.status` is `RUNNING`.
+exam-service unreachable → `503 paper_unavailable` "The exam paper could not be fetched. Ask the invigilator; try again in a minute."
+
+### `POST /cbt/hall/sync` (every answer change, and every 10 s as a heartbeat)
+```json
+{"events":[{"seq":17,"questionId":"q-…","answer":{"choice":["b"]},"at":"…server-adjusted instant…"}],
+ "lastSeq":19,"final":false,"finalSeq":null,"offlineSince":null}
+```
+`seq` starts at 1 per attempt and goes up by one for every saved change (the browser's outbox, kept in IndexedDB). Rules:
+- **Idempotent**: an event `(attempt, seq)` is stored once (replays are acknowledged and change nothing).
+- **Out of order**: each question keeps the answer with the highest `seq`; an older event never overwrites a newer one.
+- Every event in a batch is acknowledged once it is stored (`acked`); the browser deletes acknowledged events from its outbox.
+- `ackedThrough` is the highest `n` with every seq `1…n` stored; `missing` lists the gaps below `lastSeq` (the browser sends them again).
+- `final:true` with `finalSeq`: the exam is submitted once every seq up to `finalSeq` is in (`submitted:true`); until then `missing`
+  says what to send. Events after `finalSeq` are refused.
+- After time is up the browser submits by itself (online or offline, E-28); offline it keeps the final batch and posts it when back.
+→ `{"acked":[17,18,19],"ackedThrough":19,"missing":[],"serverTime","clock":Clock,"state":"WRITING","submitted":false,
+"receiptCode","message":null}`. A revoked token (moved, signed in elsewhere) → `401 token_revoked` "You signed in on another computer.
+Continue there, or sign in again here." Unknown token → `401 signed_out`. Answer bigger than 20,000 characters → `400 answer_too_long`.
+A question not on her paper → that event is refused in `rejected:[{"seq","reason"}]` (the rest are stored).
+
+### Clock
+`{"status":"WAITING|RUNNING|PAUSED|ENDED","startedAt","endsAt","endsAtLabel":"10:45 am","remainingSeconds":4380,"extraMinutes":15,
+"pausedReason":"Power cut · the clock is paused for the whole room","warning":"FIVE_MINUTES"|null}` — `WAITING` before the invigilator
+starts; `FIVE_MINUTES` in the last five minutes (E-27); `ENDED` when time is up.
+
+### `GET /cbt/hall/receipt` → `{"receiptCode","submittedAt","submittedLabel","answered":40,"questions":42,"emailed":true,"syncedLate":false}` (X-16).
+
+**Late syncs (X-16b, CO-06b).** When time is up or the room is ended and a candidate's browser has not been heard from for 60 s (or
+has events the server has not received), the attempt waits (`AWAITING_SYNC`) instead of being handed for marking. Her final batch is
+accepted for `ODEL_CBT_SYNC_GRACE_HOURS` (48) after the end and flagged `syncedLate`; events time-stamped after her end time (+60 s)
+are refused. After the grace window the attempt is handed over with what arrived and flagged `INCOMPLETE_SYNC`.
+
+**Hand-over for marking.** A submitted attempt is posted to exam-service `POST /internal/exam/submissions` (idempotent by attempt id)
+from an outbox, retried every 30 s until exam-service accepts it. The receipt email (**cbt.submitted**) goes when the server has the
+submission.
+
+## 6. Exam-day console (CO-04 … CO-06b, XO-10, XO-10b)
+
+### `GET /cbt/console/sittings?date=&centreId=` → the sittings of the day at my centres `{"items":[{"id","slot","centre","room","status","expected","signedIn"}]}`.
+### `GET /cbt/console/sittings/{id}` (CO-04, CO-05)
+```json
+{"id","slot":Slot,"centre","room","status","hallLink":"/exam-hall?room=…","invigilators":[…],"clock":Clock,"lateUntilLabel":"9:30 am",
+ "tiles":{"expected":34,"signedIn":31,"writing":28,"offline":2,"paused":0,"submitted":1,"absent":0,"notStarted":3,"awaitingSync":0},
+ "seats":[{"seat":"A-14","candidateId","fullName","matricNumber","state":"WRITING","answered":18,"questions":42,"lastSeenLabel":"4 s ago",
+           "remainingSeconds":4380,"extraMinutes":0,"note":null}],
+ "freeSeats":["A-36","A-37"],"outOfOrder":["A-27"],"incidents":[Incident…],"canEdit":true,
+ "startWarning":"3 not here. They can sign in until 9:30 am."}
+```
+A seat is `OFFLINE` when a writing candidate has not been heard from for 60 s.
+### `POST /cbt/console/sittings/{id}/start` `{"confirm":true}` → the console. Without `confirm` while candidates are missing → `409 confirm_start`
+with `startWarning`. From 30 minutes before the start time. Late sign-in closes `ODEL_CBT_LATE_MINUTES` (30) after the start.
+### `POST /cbt/console/sittings/{id}/pause` `{"reason":"Power cut"}` · `POST …/resume` → the console (whole room; every clock stops).
+### `POST /cbt/console/sittings/{id}/extra-time` `{"minutes":15,"reason":"Power cut 9:47 – 9:56"}` → `message` "15 minutes added · 33 candidates told".
+### `POST /cbt/console/candidates/{id}/extra-time` `{"minutes":15,"reason"}` (E-31) → the seat.
+### `POST /cbt/console/candidates/{id}/move` `{"seat":"A-36","note":"Computer froze"}` (CO-05e, E-30) → the seat; her clock pauses
+until she signs in at A-36; her old token stops; an incident is logged. The seat must be free and working, at the same centre (another
+room's sitting of the same slot is fine).
+### `POST /cbt/console/candidates/{id}/end` `{"reason"}` → submits her exam as it is.
+### `POST /cbt/console/sittings/{id}/incidents` `{"kind":"POWER_CUT|COMPUTER_FAULT|LATE_ARRIVAL|MALPRACTICE|ILLNESS|OTHER","seat","candidateId","note","pauseRoom":false}` → Incident `{"id","kind","label","seat","candidate","note","at","atLabel","byName"}`.
+### `POST /cbt/console/sittings/{id}/end` `{"confirm":true,"reason"}` (CO-05g) → the report. Without `confirm` → `409 confirm_end`
+"30 still writing; their answers are submitted as they are." A reason is required when time is not up. Candidates never signed in
+become `ABSENT`; offline ones `AWAITING_SYNC`. A room whose time is over (+10 min) ends by itself.
+### `GET /cbt/console/sittings/{id}/report` (CO-06, CO-06b) → `{"sitting","expected","sat","submitted","absent":[{"candidate","reason"}],
+"awaitingSync":[{"seat","fullName","lastSeenLabel"}],"answersOnServer":1419,"incidents":[…],"extraTime":[…],"moves":[…],
+"synced":true,"message":"Every answer is on the server."|"86 answers are waiting from 2 seats. They arrive when those computers are back online."}`
+### `GET /cbt/console/sittings/{id}/report.pdf` · `report.csv` (`seat,matric_number,name,state,answered,signed_in,submitted,receipt,extra_minutes,notes`).
+### `PUT /cbt/candidates/{id}/absence` `{"reason":"NO_SHOW|SICK_EVIDENCE_SEEN|TURNED_AWAY|OTHER","note"}` (CO-06 Absent card) → Candidate.
+### `GET /cbt/exam-day?date=&slotStartsAt=` (XO-10, exam officer/admin/director) → `{"tiles":{"centresRunning":"21 of 22","writing","offline","incidents"},
+"items":[{"sittingId","centre","room","expected","signedIn","writing","offline","submitted","lastSyncLabel","incidents","status":"NOT_STARTED|RUNNING|PAUSED|ENDED|NOT_SYNCED"}]}`.
+The exam officer may open any console read-only (XO-10b).
+
+### Absentees and make-ups (XO-09c, B10)
+- `GET /cbt/absentees?semesterId=&examId=` → `{"items":[{"candidate","slot","reason","makeup":Slot|null}]}`.
+- A make-up is `POST /cbt/slots` with `"kind":"MAKEUP","candidateIds":[…]` (absent candidates of that exam): it is seated, confirmed
+  and slipped like any slot; each student gets **cbt.makeup_booked** when its seats are confirmed. Their old row reads "Missed · make-up Sat 24 Apr".
+- `POST /cbt/candidates/{id}/rebook` `{"slotId","centreId"}` (E-29 "Move a candidate here", or another slot): the booking moves (old
+  row `MOVED`), a new slip code is issued once seated; the student gets **cbt.rebooked**. Not after she has signed in.
+
+## 7. Messages (notification-service `013-cbt-templates.sql`; email, bell, push)
+
+| Key | To | When |
+|---|---|---|
+| `cbt.timetable_published` | student | slot published ("seat to follow") |
+| `cbt.not_eligible` | student | published while the fee is not paid (E-22) |
+| `cbt.allocate_seats` | coordinator | slot published at her centre |
+| `cbt.seats_ready` | student | seats confirmed; slip PDF attached, slip code in the text |
+| `cbt.slot_moved`, `cbt.slot_cancelled` | student | B24 |
+| `cbt.makeup_booked`, `cbt.rebooked` | student | section 6 |
+| `cbt.submitted` | student | the server has her submission; receipt code |
+| `cbt.session_report` | coordinator, exam officers | a sitting ends |
+
+## 8. Dev only (profile `dev`)
+
+| Call | Does |
+|---|---|
+| `POST /dev/cbt/exams` `{"courseId","semesterId","title","mode":"CBT","durationMinutes":90,"objective":40,"theory":2}` | a stand-in exam (until exam-service is merged; also used by the journey and the load test). Its papers differ per student (seeded), submissions are kept in memory |
+| `GET /dev/cbt/exams/{id}/submissions` | what the stand-in received (attempt, answers, kind, late) |
+| `PUT /dev/cbt/fee-status` `{"studentId","semesterId","status":"PAID|NOT_PAID"}` · `DELETE` same body | overrides the fee answer for one student |
+| `GET /dev/cbt/clock` · `PUT {"at"}` / `{"advanceMinutes"}` · `DELETE` | cbt-service's own clock |
+| `POST /dev/cbt/jobs/run` | time-up, auto-end, late-sync expiry and the hand-over now |
+| `POST /dev/cbt/load/setup` `{"candidates":500,"objective":40,"theory":2,"rooms":1}` | a slot with stand-in candidates already seated and started; returns `{"hallKeys","slotId","candidates":[{"matricNumber","slipCode"}]}` (load test only) |
+| `GET /dev/cbt/load/check?slotId=` | `{"attempts","answers","events","duplicateAnswers":0,"submitted","awaitingSync"}` |
+
+## 9. Internal (`/internal/**`, `X-Internal-Key`)
+
+**cbt-service uses from exam-service (:9310)** (the interface agreed in the B5 brief; JSON fields cbt-service reads):
+- `GET /internal/exam/exams/{id}` → `{"id","courseId","courseCode","courseTitle","semesterId","mode":"CBT|PAPER","durationMinutes","totalMarks","status","title"}`.
+- `GET /internal/exam/exams?semesterId=` → `{"items":[<same>]}` (the Exam select; optional — when missing only stand-in exams are listed).
+- `POST /internal/exam/papers` `{"examId","studentId","attemptId"}` → `{"paperId","examId","version","checksum","paper":{…}}`; cbt-service
+  stores it with the attempt and serves that copy only. Question ids are read from every `questions[].id` in `paper` (any depth), to refuse
+  answers to questions that are not on her paper.
+- `POST /internal/exam/submissions` `{"attemptId","examId","studentId","paperId","paperVersion","submittedAt","kind":"ONLINE|TIME_UP|ENDED_BY_STAFF|LATE_SYNC|INCOMPLETE_SYNC",
+  "late":false,"answers":[{"questionId","answer":{…},"seq","answeredAt"}]}` → `2xx` (idempotent by `attemptId`: the same again is accepted and changes nothing).
+- Switch: `ODEL_CBT_EXAM_MODE=http` (default) or `fake` (stand-in only). In the dev profile stand-in exams answer first whatever the mode.
+
+**cbt-service uses**: academic `GET /internal/academic/semesters`, `GET /internal/academic/coordinators?sessionId=`, `GET /internal/academic/courses?ids=`,
+(new) `GET /internal/academic/cbt/centres` → `{"items":[{"id","code","name","runsCbt","rooms":[{"id","name","seats","computers"}]}]}`;
+registration `GET /internal/registration/courses/{courseId}/students?semesterId=`; student `GET /internal/students/by-user/{userId}`,
+`GET /internal/students/roster`; payment `POST /internal/payments/fee-status/bulk`; identity `GET /internal/staff?role=INVIGILATOR`,
+`GET /internal/users/{id}`; tenant `GET /internal/tenants/{id}`; notification `POST /internal/messages/bulk`.
+
+**cbt-service provides**:
+- `GET /internal/cbt/attempts?examId=` → `{"items":[{"attemptId","studentId","status","submittedAt","handedOver"}]}` (exam-service's marking progress).
+- `GET /internal/cbt/candidates?examId=` → `{"items":[{"studentId","centreId","state","absenceReason"}]}` (who sat, who was absent).
+
+## Audit actions (entity type `CBT`)
+
+`CBT_SLOT_CREATED`, `CBT_SLOT_MOVED`, `CBT_SLOT_CANCELLED`, `CBT_SLOT_PUBLISHED`, `CBT_SEATS_ALLOCATED`, `CBT_SEATS_CONFIRMED`, `CBT_SEAT_CHANGED`,
+`CBT_SEATS_OUT_OF_ORDER`, `CBT_INVIGILATORS_SET`, `CBT_SESSION_STARTED`, `CBT_SESSION_PAUSED`, `CBT_SESSION_RESUMED`, `CBT_SESSION_ENDED`,
+`CBT_EXTRA_TIME`, `CBT_CANDIDATE_MOVED`, `CBT_CANDIDATE_ENDED`, `CBT_INCIDENT`, `CBT_ABSENCE_SET`, `CBT_REBOOKED`, `CBT_ATTENDANCE_SET`,
+`CBT_SIGN_IN` (the candidate, at the seat), `CBT_SUBMITTED`.
+
+## Environment
+
+| Variable | Default | |
+|---|---|---|
+| `ODEL_CBT_EXAM_MODE` | `http` | `fake`: stand-in exams only |
+| `ODEL_EXAM_URL` | `http://127.0.0.1:9310` | exam-service |
+| `ODEL_CBT_SLIP_KEY` | the MFA key | base64, ≥ 32 bytes: derives and hashes slip codes (environment only) |
+| `ODEL_CBT_LATE_MINUTES` | `30` | sign-in closes this long after the start |
+| `ODEL_CBT_SIGN_IN_OPENS_MINUTES` | `60` | sign-in (and the paper download) opens this long before the start |
+| `ODEL_CBT_OFFLINE_SECONDS` | `60` | a writing candidate not heard from this long is offline |
+| `ODEL_CBT_MAX_AUTO_PAUSE_MINUTES` | `30` | time given back automatically after power cuts, per exam |
+| `ODEL_CBT_SYNC_GRACE_HOURS` | `48` | late final batches accepted |
+| `ODEL_CBT_FEE_CHECK` | `http` | `stub`: every student paid |
+| `ODEL_CBT_JOBS` | `true` | time-up, auto-end, hand-over |
+| `ODEL_REGISTRATION_URL`, `ODEL_PAYMENTS_URL` | `http://127.0.0.1:9307`, `…:9306` | |
