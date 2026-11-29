@@ -10,7 +10,7 @@ for svc in tenant-service identity-service academic-service student-service paym
   echo $! > target/dev-logs/$svc.pid
   echo "started $svc (pid $!)"
 done
-for url in 9302/actuator/health 9301/actuator/health 9304/actuator/health 9305/actuator/health 9306/actuator/health 9307/actuator/health 9308/actuator/health 9309/actuator/health 9303/actuator/health 9300/actuator/health; do
+for url in 9302/actuator/health 9301/actuator/health 9304/actuator/health 9305/actuator/health 9306/actuator/health 9307/actuator/health 9308/actuator/health 9309/actuator/health 9310/actuator/health 9303/actuator/health 9300/actuator/health; do
   for i in $(seq 1 60); do curl -sf http://127.0.0.1:$url >/dev/null && break; sleep 1; done
   curl -s http://127.0.0.1:$url | grep -q UP && echo "  ✓ :${url%%/*} up" || echo "  ✗ :${url%%/*} not up (see target/dev-logs)"
 done
