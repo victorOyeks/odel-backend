@@ -416,23 +416,23 @@ class CbtJourneyTest {
         mth.put("overflow", Map.of("date", tuesday.toString(), "startTime", "13:00"));
         mth211Slot = ok(kayodeB.post("/api/v1/cbt/slots", mth), 201).at("/slot/id").asText();
 
+        // Bayo (Ondo) is left out here: his centre does not run CBT (a warning only)
         Map<String, Object> c205 = slotBody("CSC 205", tuesday, "09:30");
-        c205.put("centreMoves", List.of(Map.of("fromCentreId", ondo, "toCentreId", lagosC)));
         JsonNode plan = ok(kayodeB.post("/api/v1/cbt/slots/check", c205), 200);
-        assertThat(plan.get("clashCount").asInt()).as("MTH 211 takers: Adeola, Chidi, Yemi, Emeka, Bayo").isEqualTo(5);
+        assertThat(plan.get("clashCount").asInt()).as("MTH 211 at 9:00: Adeola, Chidi, Yemi, Emeka (Bayo sits it at 1:00 pm)").isEqualTo(4);
         assertThat(plan.at("/clashes/0/with/course").asText()).isEqualTo("MTH 211");
         // Akure Room 1 is busy with MTH 211 at that time: Room 2 is offered.
         for (JsonNode c : plan.get("centres")) if (c.at("/centre/code").asText().equals("AKR"))
             assertThat(c.at("/rooms/0/busyWith").asText()).startsWith("MTH 211");
         Browser.Res clash = kayodeB.post("/api/v1/cbt/slots", c205);
         assertThat(error(clash, 409)).isEqualTo("clash");
-        assertThat(clash.json().get("message").asText()).isEqualTo("5 students have another exam at this time. Move them to a special slot.");
+        assertThat(clash.json().get("message").asText()).isEqualTo("4 students have another exam at this time. Move them to a special slot.");
         c205.put("clashSlot", Map.of("date", monday.plusDays(2).toString(), "startTime", "09:00"));
         JsonNode made = ok(kayodeB.post("/api/v1/cbt/slots", c205), 201);
         csc205Slot = made.at("/slot/id").asText();
         csc205Special = made.at("/created/0/id").asText();
         assertThat(made.at("/slot/candidates").asInt()).as("Tunde and Sola").isEqualTo(2);
-        assertThat(made.at("/created/0/candidates").asInt()).isEqualTo(5);
+        assertThat(made.at("/created/0/candidates").asInt()).isEqualTo(4);
         // XO-07c: the calendar shows no clash once the special slot is saved
         JsonNode cal = ok(kayodeB.get("/api/v1/cbt/slots?semesterId=" + semesterId), 200).get("items");
         for (JsonNode s : cal) assertThat(s.get("clash").asBoolean()).as(s.toString()).isFalse();
@@ -485,7 +485,7 @@ class CbtJourneyTest {
         assertThat(seats).hasSize(20);
         assertThat(seats.get(0).at("/candidate/student/matricNumber").asText()).isEqualTo("WU/ODL/24/0153");
         assertThat(seats.get(2).get("outOfOrder").asBoolean()).isTrue();
-        assertThat(seats.get(2).get("candidate").isNull()).isTrue();
+        assertThat(seats.get(2).path("candidate").isMissingNode() || seats.get(2).path("candidate").isNull()).isTrue();
         String adeolaCandidate = seats.get(0).at("/candidate/id").asText();
         // CO-02c: Adeola to A-14; taken and broken seats refused
         assertThat(error(put(adeB, "/api/v1/cbt/candidates/" + adeolaCandidate + "/seat", Map.of("sittingId", room1Sitting, "seat", "A-02")), 409)).isEqualTo("seat_taken");
@@ -663,7 +663,7 @@ class CbtJourneyTest {
         assertThat(error(hall("POST", "/api/v1/cbt/hall/sync", Map.of("events", List.of()), token.get("tunde")), 401)).isEqualTo("token_revoked");
         advance(120);
         JsonNode atNew = ok(hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
-        assertThat(atNew.get("seatNote").isNull()).isTrue();
+        assertThat(atNew.path("seatNote").isMissingNode() || atNew.path("seatNote").isNull()).isTrue();
         assertThat(atNew.at("/clock/endsAtLabel").asText()).isEqualTo("10:36 am");
         token.put("tunde", atNew.get("token").asText());
 

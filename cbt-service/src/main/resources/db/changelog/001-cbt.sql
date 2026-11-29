@@ -93,7 +93,7 @@ create table candidates (
     slip_issue              int           not null default 0,
     slip_issued_at          timestamptz,
     slip_sent_at            timestamptz,
-    slip_seat_sent          varchar(40),
+    slip_seat_sent          varchar(80),
     attendance              varchar(8)    not null default 'NONE' check (attendance in ('NONE', 'PRESENT', 'ABSENT')),
     absence_reason          varchar(30),
     absence_note            varchar(300),
