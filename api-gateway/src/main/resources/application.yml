@@ -63,6 +63,11 @@ spring:
           uri: http://${LIVE_HOST:127.0.0.1}:9309
           predicates:
             - Path=/api/v1/live/**,/api/v1/dev/live/**,/api-docs/live
+        # B5 CBT: timetable, seats and slips, the exam hall (/api/v1/cbt/hall/** is public: matric number + slip code, then a token) and the console.
+        - id: cbt-service
+          uri: http://${CBT_HOST:127.0.0.1}:9311
+          predicates:
+            - Path=/api/v1/cbt/**,/api/v1/dev/cbt/**,/api-docs/cbt
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -92,6 +97,8 @@ springdoc:
         url: /api-docs/content
       - name: live-service
         url: /api-docs/live
+      - name: cbt-service
+        url: /api-docs/cbt
 
 management:
   endpoints:

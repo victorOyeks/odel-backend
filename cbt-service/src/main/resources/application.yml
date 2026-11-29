@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: cbt-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "cbt". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=cbt,app&reWriteBatchedInserts=true
+    hikari:
+      maximum-pool-size: ${ODEL_CBT_DB_POOL:20}
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: cbt
+  jpa:
+    properties:
+      hibernate.default_schema: cbt
+
+server:
+  port: ${CBT_PORT:9311}
+  tomcat:
+    threads:
+      max: ${ODEL_CBT_THREADS:200}
+
+springdoc:
+  api-docs:
+    path: /api-docs/cbt
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  cbt:
+    # http = exam-service's internal API; fake = only the dev stand-in exams. In the dev profile stand-in exams answer first.
+    exam-mode: ${ODEL_CBT_EXAM_MODE:http}
+    exam-url: ${ODEL_EXAM_URL:http://127.0.0.1:9310}
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    # http = payment-service's fee status; stub = every student paid.
+    fee-check: ${ODEL_CBT_FEE_CHECK:http}
+    # base64, >= 32 bytes: derives and hashes slip codes. Empty = the MFA key. Environment only.
+    slip-key: ${ODEL_CBT_SLIP_KEY:}
+    late-minutes: ${ODEL_CBT_LATE_MINUTES:30}
+    sign-in-opens-minutes: ${ODEL_CBT_SIGN_IN_OPENS_MINUTES:60}
+    offline-seconds: ${ODEL_CBT_OFFLINE_SECONDS:60}
+    max-auto-pause-minutes: ${ODEL_CBT_MAX_AUTO_PAUSE_MINUTES:30}
+    sync-grace-hours: ${ODEL_CBT_SYNC_GRACE_HOURS:48}
+    jobs-enabled: ${ODEL_CBT_JOBS:true}
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  cbt:
+    dev-endpoints: true

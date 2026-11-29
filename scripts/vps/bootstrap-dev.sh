@@ -9,8 +9,8 @@ ENV_FILE=$ROOT/.env.dev
 DB_NAME=${DB_NAME:-odel}
 DB_USER=${DB_USER:-odel_user}
 DEPLOY_USER=${DEPLOY_USER:-$USER}
-SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service)
-SCHEMAS=(app identity tenant notification academic student payment registration content live)
+SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service cbt-service)
+SCHEMAS=(app identity tenant notification academic student payment registration content live cbt)
 DOMAINS=(odel-dev.oyeksglobal.com odel-console-dev.oyeksglobal.com odel-api-dev.oyeksglobal.com)
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -126,6 +126,11 @@ ODEL_VIDEO_MODE=fake
 ODEL_GOOGLE_LIVE_REDIRECT_URI=https://odel-api-dev.oyeksglobal.com/api/v1/live/google/callback
 # Refresh tokens are sealed with ODEL_LIVE_TOKEN_KEY (32 bytes, base64; else the MFA key). Without the client, live-service uses the fake.
 ODEL_LIVE_MODE=fake
+
+# CBT (B5): slip codes are derived and hashed with this key (base64, 32+ bytes). Changing it invalidates every slip code already sent.
+ODEL_CBT_SLIP_KEY=$(openssl rand -base64 32)
+# cbt-service asks exam-service (:9310) for papers; ODEL_CBT_EXAM_MODE=fake uses only the dev stand-in exams.
+ODEL_CBT_EXAM_MODE=http
 # Dev only: every sign-in code box (authenticator and emailed codes) also accepts this code, next to the real one.
 # identity-service refuses to start if it is set without the dev profile. Never set it in production.
 ODEL_DEV_MASTER_CODE=159753
