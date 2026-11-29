@@ -3,6 +3,11 @@ spring:
   datasource:
     username: ${ODEL_DB_USER:odel}
     password: ${ODEL_DB_PASSWORD:odel}
+    # Twelve services share one Postgres (max_connections 100 by default): each keeps 2 idle connections and opens at most 8,
+    # not Hikari's 10 held open each (exam-service and cbt-service took the total past 100: "too many clients already").
+    hikari:
+      maximum-pool-size: ${ODEL_DB_POOL_SIZE:8}
+      minimum-idle: ${ODEL_DB_POOL_MIN_IDLE:2}
   jpa:
     open-in-view: false
     hibernate:
