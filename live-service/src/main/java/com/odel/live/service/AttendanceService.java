@@ -113,7 +113,7 @@ public class AttendanceService {
         List<Attendee> found = null;
         if (meet) {
             try {
-                found = provider.participants(google.accessToken(s.getHostUserId()), s.getMeetingCode(), c.getStartsAt().minus(Duration.ofMinutes(30)), c.getEndsAt());
+                found = provider.participants(google.accessToken(s.getHostUserId()), s.meetingRef(), c.getStartsAt().minus(Duration.ofMinutes(30)), c.getEndsAt());
             } catch (ApiException | ProviderException e) {
                 log.info("Attendance for {} not read from Meet: {}", classId, e.getMessage());
             }

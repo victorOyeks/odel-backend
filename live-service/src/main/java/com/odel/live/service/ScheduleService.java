@@ -319,6 +319,8 @@ public class ScheduleService {
             s.setJoinUrl(made.joinUrl());
             s.setEventId(made.eventId());
             s.setMeetingCode(made.meetingCode());
+            s.setSpaceName(made.spaceName());
+            s.setAccessType(made.access());
             s.setLinkProvider(Series.Provider.GOOGLE_MEET);
             s.setLinkStatus(Series.LinkStatus.READY);
         } else {
@@ -350,6 +352,7 @@ public class ScheduleService {
             c.setStatus(LiveClass.Status.SCHEDULED);
             c.setAttendanceStatus(LiveClass.AttendanceStatus.NONE);
             c.setRecordingStatus(LiveClass.RecordingStatus.NONE);
+            Reminders.skipPassed(c, now);
             c.setCreatedAt(now);
             c.setUpdatedAt(now);
             list.add(c);
@@ -391,7 +394,7 @@ public class ScheduleService {
                 if (x == null) continue;
                 x.setToldAt(now);
                 x.setToldCount(told);
-                if (x.getReminderDayAt() == null) x.setReminderDaySkipped(Reminders.skipDay(now, x.getStartsAt()));
+                Reminders.skipPassed(x, now);
                 x.setUpdatedAt(now);
             }
         });
@@ -589,6 +592,8 @@ public class ScheduleService {
                 y.setReminderDayAt(null);
                 y.setReminderSoonAt(null);
                 y.setReminderDaySkipped(false);
+                y.setReminderSoonSkipped(false);
+                Reminders.skipPassed(y, now);
                 y.setUpdatedAt(now);
             }
             log(cu, "LIVE_CLASS_MOVED", c.getId(), c.getCourseCode() + ": " + (list.size() == 1 ? "class of " + Labels.at(before.getStartsAt()) + " moved to "
@@ -679,7 +684,9 @@ public class ScheduleService {
             y.setCancelMessage(null);
             y.setReminderDayAt(null);
             y.setReminderSoonAt(null);
-            y.setReminderDaySkipped(Reminders.skipDay(now, y.getStartsAt()));
+            y.setReminderDaySkipped(false);
+            y.setReminderSoonSkipped(false);
+            Reminders.skipPassed(y, now);
             y.setUpdatedAt(now);
             log(cu, "LIVE_CLASS_RESTORED", c.getId(), c.getCourseCode() + ": class of " + Labels.at(c.getStartsAt()) + " put back on");
         });
@@ -728,6 +735,8 @@ public class ScheduleService {
             y.setEventId(made.eventId());
             y.setJoinUrl(made.joinUrl());
             y.setMeetingCode(made.meetingCode());
+            y.setSpaceName(made.spaceName());
+            y.setAccessType(made.access());
             y.setLinkProvider(Series.Provider.GOOGLE_MEET);
             y.setLinkStatus(Series.LinkStatus.READY);
             y.setLinkError(null);

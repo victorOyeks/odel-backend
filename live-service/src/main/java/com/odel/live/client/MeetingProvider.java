@@ -39,7 +39,8 @@ public interface MeetingProvider {
     /** Busy timed events in her primary calendar between from and to. */
     List<Busy> busy(String accessToken, Instant from, Instant to);
 
-    // ---- Meet: what happened in a meeting between from and to (null = Meet has nothing for it yet)
+    // ---- Meet: what happened in a meeting between from and to (null = Meet has nothing for it yet).
+    // The meeting is the room's name ("spaces/…") or, for older classes, its meeting code.
     List<Attendee> participants(String accessToken, String meetingCode, Instant from, Instant to);
 
     RecordingFile recording(String accessToken, String meetingCode, Instant from, Instant to);
@@ -58,7 +59,8 @@ public interface MeetingProvider {
     /** count 1 = a single class; more = weekly, that many times. */
     record Meeting(String title, String description, Instant start, Instant end, int count) {}
 
-    record Created(String eventId, String joinUrl, String meetingCode) {}
+    /** spaceName: "spaces/…" of a room made through the Meet API; access: OPEN, TRUSTED, RESTRICTED or DEFAULT (what Google gave). */
+    record Created(String eventId, String joinUrl, String meetingCode, String spaceName, String access) {}
 
     record Occurrence(String eventId, boolean recurring, Instant originalStart) {}
 

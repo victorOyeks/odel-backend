@@ -84,12 +84,13 @@ public class DevLiveController {
 
     public record BusyIn(String email, Instant start, Instant end, String title) {}
 
-    public record FakeIn(Integer failLinks, Integer recordingAfterMinutes, List<BusyIn> busy) {}
+    public record FakeIn(Integer failLinks, Integer recordingAfterMinutes, List<BusyIn> busy, Boolean openAccess) {}
 
     @PutMapping("/fake")
     public Map<String, Object> settings(@RequestBody FakeIn in) {
         FakeMeetingProvider f = fake();
         if (in.failLinks() != null) f.failLinks(in.failLinks());
+        if (in.openAccess() != null) f.openAccess(in.openAccess());
         if (in.recordingAfterMinutes() != null) f.recordingAfterMinutes(in.recordingAfterMinutes());
         if (in.busy() != null) {
             Map<String, List<MeetingProvider.Busy>> by = new LinkedHashMap<>();

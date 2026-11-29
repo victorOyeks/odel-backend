@@ -52,6 +52,7 @@ public class LiveClass {
     private Instant reminderDayAt;
     private boolean reminderDaySkipped;
     private Instant reminderSoonAt;
+    private boolean reminderSoonSkipped;
     @Enumerated(EnumType.STRING)
     private AttendanceStatus attendanceStatus;
     @Enumerated(EnumType.STRING)

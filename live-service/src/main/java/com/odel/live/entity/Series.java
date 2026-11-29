@@ -38,6 +38,10 @@ public class Series {
     private String joinUrl;
     private String eventId;
     private String meetingCode;
+    /** "spaces/…" when the room was made through the Meet API (from 29 Nov 2026); null for Calendar-made rooms. */
+    private String spaceName;
+    /** What Google gave the room: OPEN (anyone with the link joins), TRUSTED, RESTRICTED or DEFAULT; null when not known. */
+    private String accessType;
     @Enumerated(EnumType.STRING)
     private LinkStatus linkStatus;
     private String linkError;
@@ -47,6 +51,11 @@ public class Series {
     private String createdByName;
     private Instant createdAt;
     private Instant updatedAt;
+
+    /** What Meet's records are looked up by: the room's name, else its meeting code. */
+    public String meetingRef() {
+        return spaceName != null ? spaceName : meetingCode;
+    }
 
     public boolean ready() {
         return linkStatus == LinkStatus.READY && joinUrl != null;

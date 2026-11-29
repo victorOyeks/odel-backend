@@ -38,7 +38,8 @@ public final class LiveDtos {
 
     public record Told(int count, Instant at, String label) {}
 
-    public record ReminderView(String dayBefore, Instant dayBeforeAt, String soon, Instant soonAt, String label) {}
+    /** dayBeforeNote / soonNote: why a reminder was skipped or stopped (null when it is sent or still due). */
+    public record ReminderView(String dayBefore, Instant dayBeforeAt, String dayBeforeNote, String soon, Instant soonAt, String soonNote, String label) {}
 
     public record Moved(Instant from, String fromLabel, Instant at, String message) {}
 
@@ -54,6 +55,7 @@ public final class LiveDtos {
     public record ClassView(UUID id, UUID seriesId, int number, int ofCount, CourseRef course, String title, String note, LocalDate date,
                             String startTime, String endTime, Instant startsAt, Instant endsAt, int durationMinutes, String whenLabel,
                             String mode, String modeLabel, String linkProvider, String joinUrl, String linkStatus, String linkError,
+                            String access, String accessLabel,
                             String status, String state, String stateLabel, boolean canStart, boolean canEdit, int students, Told told,
                             ReminderView reminders, Moved moved, Cancelled cancelled, AttendanceSummary attendance, RecordingState recording,
                             String message) {}

@@ -163,54 +163,49 @@ public class GoogleMeetingProvider implements MeetingProvider {
         return Map.of("dateTime", RFC3339.format(t.atZone(Labels.LAGOS)), "timeZone", "Africa/Lagos");
     }
 
+    /**
+     * The Meet room first, through the Meet REST API (so the app owns it and may set its access): asked for OPEN access (anyone
+     * with the link joins without "Ask to join"); when Google refuses that (personal Gmail, a Workspace policy) the room is made with
+     * Google's default access, where the host lets guests in. Then the Calendar event (one, or weekly) carries the room's link in its
+     * location and description; it has no conferenceData of its own, so moving or cancelling an event never touches the room.
+     */
     @Override
     public Created create(String accessToken, Meeting m) {
+        JsonNode space;
+        try {
+            space = call("POST", MEET_SPACES.substring(0, MEET_SPACES.length() - 1), accessToken,
+                    Map.of("config", Map.of("accessType", "OPEN", "entryPointAccess", "ALL")));
+        } catch (ReconnectNeeded e) {
+            throw e;
+        } catch (ProviderException e) {
+            log.info("Google refused an open Meet room ({}); making it with Google's default access", e.getMessage());
+            space = call("POST", MEET_SPACES.substring(0, MEET_SPACES.length() - 1), accessToken, Map.of());
+        }
+        if (space == null || space.path("meetingUri").asText("").isBlank()) throw new ProviderException("Google Meet did not create the room");
+        String link = space.path("meetingUri").asText();
+        String code = space.path("meetingCode").asText(link.replaceAll("^.*/", ""));
+        String name = space.path("name").asText(null);
+        String access = space.path("config").path("accessType").asText("");
+        if (access.isBlank() || access.endsWith("UNSPECIFIED")) access = "DEFAULT";
+        log.info("Meet room {} ({}) created with access {}", name, code, access);
+
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("summary", m.title());
-        event.put("description", m.description());
+        event.put("description", (m.description() == null ? "" : m.description() + "\n\n") + "Google Meet: " + link);
+        event.put("location", link);
         event.put("start", when(m.start()));
         event.put("end", when(m.end()));
         if (m.count() > 1) event.put("recurrence", List.of(com.odel.live.service.Schedule.rrule(m.count())));
-        event.put("conferenceData", Map.of("createRequest", Map.of("requestId", UUID.randomUUID().toString(),
-                "conferenceSolutionKey", Map.of("type", "hangoutsMeet"))));
         event.put("guestsCanInviteOthers", false);
         event.put("reminders", Map.of("useDefault", false, "overrides", List.of(Map.of("method", "popup", "minutes", 10))));
-        JsonNode e = call("POST", CALENDAR + "?conferenceDataVersion=1&sendUpdates=none", accessToken, event);
-        if (e == null) throw new ProviderException("Google Calendar did not accept the event");
-        String id = e.path("id").asText();
-        for (int i = 0; i < 6 && "pending".equals(e.path("conferenceData").path("createRequest").path("status").path("statusCode").asText()); i++) {
-            try { Thread.sleep(1000); } catch (InterruptedException x) { Thread.currentThread().interrupt(); break; }
-            JsonNode again = call("GET", CALENDAR + "/" + enc(id) + "?conferenceDataVersion=1", accessToken, null);
-            if (again != null) e = again;
-        }
-        String status = e.path("conferenceData").path("createRequest").path("status").path("statusCode").asText("success");
-        String link = e.path("hangoutLink").asText(null);
-        if (link == null) {
-            for (JsonNode ep : e.path("conferenceData").path("entryPoints")) if ("video".equals(ep.path("entryPointType").asText())) link = ep.path("uri").asText(null);
-        }
-        if (link == null || "failure".equals(status)) {
-            try { call("DELETE", CALENDAR + "/" + enc(id) + "?sendUpdates=none", accessToken, null); } catch (ProviderException ignored) { }
-            throw new ProviderException("Google created the event but not its Meet link (" + status + ")");
-        }
-        String code = e.path("conferenceData").path("conferenceId").asText(null);
-        if (code == null) code = link.replaceAll("^.*/", "");
-        openAccess(accessToken, code);
-        return new Created(id, link, code);
+        JsonNode e = call("POST", CALENDAR + "?sendUpdates=none", accessToken, event);
+        if (e == null || e.path("id").asText("").isBlank()) throw new ProviderException("Google Calendar did not accept the event");
+        return new Created(e.path("id").asText(), link, code, name, access);
     }
 
-    /**
-     * Best effort: make the Meet room open so students without a Google account join without the host admitting them
-     * (needs the meetings.space.created scope). Personal Gmail and some Workspace policies refuse it; the class still works,
-     * with the host letting guests in.
-     */
-    void openAccess(String accessToken, String meetingCode) {
-        if (meetingCode == null || meetingCode.isBlank()) return;
-        try {
-            call("PATCH", MEET_SPACES + enc(meetingCode) + "?updateMask=config.accessType", accessToken, Map.of("config", Map.of("accessType", "OPEN")));
-            log.info("Meet room {} set to open access", meetingCode);
-        } catch (ProviderException ex) {
-            log.info("Meet room {} kept Google's default access (host admits guests): {}", meetingCode, ex.getMessage());
-        }
+    /** "spaces/abc" filters Meet's records by the room's name; anything else is a meeting code (classes made before 29 Nov). */
+    static String recordFilter(String ref) {
+        return ref != null && ref.startsWith("spaces/") ? "space.name = \"" + ref + "\"" : "space.meeting_code = \"" + ref + "\"";
     }
 
     static String instanceId(Occurrence o) {
@@ -259,7 +254,7 @@ public class GoogleMeetingProvider implements MeetingProvider {
     // ------------------------------------------------------------------ Meet
 
     private List<String> conferenceRecords(String token, String meetingCode, Instant from, Instant to) {
-        String filter = "space.meeting_code = \"" + meetingCode + "\" AND start_time >= \"" + from + "\" AND start_time <= \"" + to + "\"";
+        String filter = recordFilter(meetingCode) + " AND start_time >= \"" + from + "\" AND start_time <= \"" + to + "\"";
         JsonNode r = call("GET", MEET + "conferenceRecords?pageSize=10&filter=" + enc(filter), token, null);
         List<String> names = new ArrayList<>();
         if (r != null) for (JsonNode c : r.path("conferenceRecords")) names.add(c.path("name").asText());

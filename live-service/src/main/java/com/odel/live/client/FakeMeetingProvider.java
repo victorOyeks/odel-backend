@@ -24,6 +24,7 @@ public class FakeMeetingProvider implements MeetingProvider {
     private final LiveClock clock;
     private volatile int recordingAfterMinutes;
     private final AtomicInteger failLinks = new AtomicInteger();
+    private volatile boolean openAccess = true;
     private final Set<String> expired = ConcurrentHashMap.newKeySet();
     private final Map<String, List<Busy>> busy = new ConcurrentHashMap<>();            // email → events
     private final Map<String, List<Attendee>> reports = new ConcurrentHashMap<>();     // meeting code → participants
@@ -77,7 +78,7 @@ public class FakeMeetingProvider implements MeetingProvider {
         String id = "fake" + UUID.randomUUID().toString().replace("-", "");
         events.put(id, new ConcurrentHashMap<>());
         log.info("fake Meet {} for \"{}\" ({} classes)", code, m.title(), m.count());
-        return new Created(id, "/api/v1/dev/live/meet/" + code, code);
+        return new Created(id, "/api/v1/dev/live/meet/" + code, code, "spaces/" + code, openAccess ? "OPEN" : "TRUSTED");
     }
 
     private String letters(int n) {
@@ -104,7 +105,8 @@ public class FakeMeetingProvider implements MeetingProvider {
 
     // ---- Meet
     @Override
-    public List<Attendee> participants(String accessToken, String meetingCode, Instant from, Instant to) {
+    public List<Attendee> participants(String accessToken, String ref, Instant from, Instant to) {
+        String meetingCode = code(ref);
         for (Map.Entry<String, List<Attendee>> e : reports.entrySet()) {
             if (e.getKey().startsWith(meetingCode + "|") && within(e.getKey(), from, to)) return e.getValue();
         }
@@ -123,7 +125,8 @@ public class FakeMeetingProvider implements MeetingProvider {
     }
 
     @Override
-    public RecordingFile recording(String accessToken, String meetingCode, Instant from, Instant to) {
+    public RecordingFile recording(String accessToken, String ref, Instant from, Instant to) {
+        String meetingCode = code(ref);
         if (keyFor(noRecording, meetingCode, from, to) != null) return null;
         String key = keyFor(recordingAt.keySet(), meetingCode, from, to);
         if (key == null && recordingAfterMinutes < 0) return null;
@@ -144,7 +147,17 @@ public class FakeMeetingProvider implements MeetingProvider {
         }
     }
 
+    /** "spaces/abc-defg-hij" (a room made through the Meet API) or the code itself. */
+    static String code(String ref) {
+        return ref != null && ref.startsWith("spaces/") ? ref.substring(7) : ref;
+    }
+
     // ---- what the dev endpoints drive
+
+    /** false: the fake answers like personal Gmail, which keeps Google's default access (the host admits guests). */
+    public void openAccess(boolean open) {
+        openAccess = open;
+    }
 
     public void expire(String email) {
         expired.add(email.trim().toLowerCase(Locale.ROOT));
@@ -188,6 +201,6 @@ public class FakeMeetingProvider implements MeetingProvider {
     }
 
     public Map<String, Object> settings() {
-        return Map.of("failLinks", failLinks.get(), "recordingAfterMinutes", recordingAfterMinutes, "expired", expired, "busyAccounts", busy.keySet());
+        return Map.of("openAccess", openAccess, "failLinks", failLinks.get(), "recordingAfterMinutes", recordingAfterMinutes, "expired", expired, "busyAccounts", busy.keySet());
     }
 }

@@ -126,8 +126,12 @@ Checks (`400 invalid` with `fields`): title 1–120; note ≤ 500; date not in t
            "count":9,"until":"2027-04-08"},
  "classes":[Class…],"message":"9 classes scheduled · 168 students told"}
 ```
-Google Meet: one Calendar event (weekly: `RRULE:FREQ=WEEKLY;COUNT=n`) with `conferenceData.createRequest` (`hangoutsMeet`) in her
-primary calendar, so every class of the series has the same Meet link. If Google fails, the classes are saved with
+Google Meet (from 29 Nov 2026): the room is made first with the Meet REST API, `POST https://meet.googleapis.com/v2/spaces`
+`{"config":{"accessType":"OPEN","entryPointAccess":"ALL"}}` (scope `meetings.space.created`); if Google refuses OPEN (personal Gmail,
+a Workspace policy) it is made again with no config (Google's default: the host lets guests in). Then one Calendar event (weekly:
+`RRULE:FREQ=WEEKLY;COUNT=n`) in her primary calendar, with no `conferenceData`, carries the room's link in `location` and the description.
+Every class of the series uses the same room; move, cancel and put back change only the event. The series keeps the room's name
+(`spaces/…`) and the access Google gave (`access`). Classes made before keep their Calendar-made room and work as before. If Google fails, the classes are saved with
 `linkStatus:"FAILED"` and message "The classes are saved but Google did not create the Meet link. Try again, or paste a meeting link."
 (LC-03b); students are told only once a link exists.
 
@@ -137,10 +141,12 @@ primary calendar, so every class of the series has the same Meet link. If Google
  "note":"…","date":"2027-02-11","startTime":"18:00","endTime":"19:00","startsAt","endsAt","durationMinutes":60,
  "whenLabel":"Thu 11 Feb · 6:00–7:00 pm","mode":"GOOGLE_MEET","modeLabel":"Google Meet · created for you","linkProvider":"GOOGLE_MEET|ZOOM|TEAMS|OTHER",
  "joinUrl":"https://meet.google.com/abc-defg-hij","linkStatus":"READY|FAILED","linkError":null,
+ "access":"OPEN|TRUSTED|RESTRICTED|DEFAULT"|null,"accessLabel":"Open access: students join straight away, no \"Ask to join\"." | "Students without a Google account wait for you to let them in (Google's setting for this account).",
  "status":"SCHEDULED|CANCELLED","state":"UPCOMING|STARTING_SOON|LIVE|ENDED|CANCELLED","stateLabel":"Starts in 8 min",
  "canStart":true,"canEdit":true,"students":168,
  "told":{"count":168,"at":"…","label":"Told Tue 9 Feb 10:42 am · push and email"},
- "reminders":{"dayBefore":"SENT|DUE|SKIPPED|STOPPED","dayBeforeAt","soon":"…","soonAt","label":"1 day before by push and email · 30 minutes before by push and email"},
+ "reminders":{"dayBefore":"SENT|DUE|SKIPPED|STOPPED","dayBeforeAt","dayBeforeNote":"Skipped: the class was scheduled less than 24 hours ahead"|null,
+              "soon":"…","soonAt","soonNote":"Skipped: the class was scheduled less than 30 minutes ahead"|null,"label":"1 day before by push and email · 30 minutes before by push and email"},
  "moved":{"from":"…","fromLabel":"Thu 11 Feb · 6:00 pm","at":"…","message":"…"}|null,
  "cancelled":{"at","by":"Dr Funmi Bello","message":"…","told":168}|null,
  "attendance":{"status":"NONE|COLLECTING|READY|NOT_AVAILABLE","source":"MEET|CSV","present":142,"absent":26,"namesToCheck":2,"total":168,
@@ -239,14 +245,16 @@ A failed Meet link is answered on the spot (LC-03b), so it has no message. Links
 
 A job every minute sends what is due: the 24-hour reminder from 24 h before until 30 min before (skipped when the class was scheduled
 or moved less than 24 h ahead: the new-class or moved message stands in), the 30-minute one from 30 min before until the start.
-Each is sent once per class (`reminder_day_at`, `reminder_soon_at`); a move re-times them; a cancelled class gets none.
+Each is sent once per class (`reminder_day_at`, `reminder_soon_at`); a move re-times them; a cancelled class gets none. A reminder
+whose time has already passed when the class is scheduled, moved or put back on is `SKIPPED` (never sent late), with the reason in
+`dayBeforeNote` / `soonNote` ("…was scheduled|moved less than 30 minutes ahead").
 
 ---
 
 ## 6. Attendance (LC-05, LC-06, LC-06b … LC-06e, LC-07; FR-6.4)
 
 After the end (+10 min) a job asks the provider every 10 minutes, for up to 24 hours: Meet REST v2 `conferenceRecords` (filter
-`space.meeting_code` and the class's time) → `participants` → `participantSessions`. Each participant's sessions are merged (overlaps
+`space.name` of the room, or `space.meeting_code` for rooms made before 29 Nov, and the class's time) → `participants` → `participantSessions`. Each participant's sessions are merged (overlaps
 once). Names are matched: the trailing `YY/NNNN` (also `YY-NNNN`, `YY NNNN`) is looked up among the class's registered students by the
 end of their matric number; exactly one → matched. No number, a number nobody has, or the lecturer's own name → **name to check**
 (the lecturer's own name is set aside as host). Two names matched to one student add up. Personal Gmail gives no participant report:

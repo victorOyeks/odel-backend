@@ -26,11 +26,29 @@ class RemindersTest {
 
     @Test
     void theThirtyMinuteReminder() {
-        assertThat(Reminders.soonDue(before(31), start, null)).isFalse();
-        assertThat(Reminders.soonDue(before(30), start, null)).isTrue();
-        assertThat(Reminders.soonDue(before(1), start, null)).isTrue();
-        assertThat(Reminders.soonDue(start, start, null)).isFalse();
-        assertThat(Reminders.soonDue(before(10), start, before(29))).isFalse();
+        assertThat(Reminders.soonDue(before(31), start, null, false)).isFalse();
+        assertThat(Reminders.soonDue(before(30), start, null, false)).isTrue();
+        assertThat(Reminders.soonDue(before(1), start, null, false)).isTrue();
+        assertThat(Reminders.soonDue(start, start, null, false)).isFalse();
+        assertThat(Reminders.soonDue(before(10), start, before(29), false)).isFalse();
+    }
+
+    @Test
+    void aReminderWhoseTimeHasPassedIsSkippedNotSentLate() {
+        assertThat(Reminders.soonDue(before(25), start, null, true)).isFalse();
+        assertThat(Reminders.skipSoon(before(25), start)).as("scheduled 25 minutes ahead").isTrue();
+        assertThat(Reminders.skipSoon(before(30), start)).isTrue();
+        assertThat(Reminders.skipSoon(before(31), start)).isFalse();
+        com.odel.live.entity.LiveClass c = new com.odel.live.entity.LiveClass();
+        c.setStartsAt(start);
+        Reminders.skipPassed(c, before(25));
+        assertThat(c.isReminderDaySkipped()).isTrue();
+        assertThat(c.isReminderSoonSkipped()).isTrue();
+        com.odel.live.entity.LiveClass later = new com.odel.live.entity.LiveClass();
+        later.setStartsAt(start);
+        Reminders.skipPassed(later, before(3 * 60));
+        assertThat(later.isReminderDaySkipped()).isTrue();
+        assertThat(later.isReminderSoonSkipped()).as("its time is still to come").isFalse();
     }
 
     @Test

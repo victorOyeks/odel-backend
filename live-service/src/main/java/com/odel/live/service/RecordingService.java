@@ -115,7 +115,7 @@ public class RecordingService {
         RecordingFile f = null;
         String error = null;
         try {
-            f = provider.recording(google.accessToken(s.getHostUserId()), s.getMeetingCode(), c.getStartsAt().minus(Duration.ofMinutes(30)), c.getEndsAt());
+            f = provider.recording(google.accessToken(s.getHostUserId()), s.meetingRef(), c.getStartsAt().minus(Duration.ofMinutes(30)), c.getEndsAt());
         } catch (ApiException | ProviderException e) {
             error = e.getMessage();
             log.info("Recording for {} not checked: {}", c.getId(), e.getMessage());

@@ -381,6 +381,8 @@ class LiveJourneyTest {
         assertThat(s.get("message").asText()).isEqualTo("4 classes scheduled · 2 students told");
         assertThat(s.at("/series/linkStatus").asText()).isEqualTo("READY");
         assertThat(s.at("/series/modeLabel").asText()).isEqualTo("Google Meet · created for you");
+        assertThat(s.at("/classes/0/access").asText()).isEqualTo("OPEN");
+        assertThat(s.at("/classes/0/accessLabel").asText()).startsWith("Open access");
         assertThat(s.at("/series/joinUrl").asText()).startsWith("/api/v1/dev/live/meet/");
         JsonNode first = s.at("/classes/0");
         class1 = first.get("id").asText();
@@ -412,7 +414,7 @@ class LiveJourneyTest {
     @Test
     @Order(5)
     void meetLinkFailedThenRetried() throws Exception {
-        ok(put(anon, "/api/v1/dev/live/fake", Map.of("failLinks", 1)), 200);
+        ok(put(anon, "/api/v1/dev/live/fake", Map.of("failLinks", 1, "openAccess", false)), 200);
         LocalDate monday = thursday.plusDays(4);
         JsonNode s = ok(belloB.post("/api/v1/live/classes", scheduleBody("Week 6 intro", monday, "18:00", 60, null, "GOOGLE_MEET", null)), 201);
         mondayClass = s.at("/classes/0/id").asText();
@@ -423,6 +425,10 @@ class LiveJourneyTest {
         JsonNode retried = ok(belloB.post("/api/v1/live/classes/" + mondayClass + "/link/retry", Map.of()), 200);
         assertThat(retried.get("linkStatus").asText()).isEqualTo("READY");
         assertThat(retried.get("message").asText()).isEqualTo("Meet link created · 2 students told");
+        // Like personal Gmail: Google keeps its default access, so guests wait to be let in.
+        assertThat(retried.get("access").asText()).isEqualTo("TRUSTED");
+        assertThat(retried.get("accessLabel").asText()).isEqualTo("Students without a Google account wait for you to let them in (Google's setting for this account).");
+        ok(put(anon, "/api/v1/dev/live/fake", Map.of("openAccess", true)), 200);
         assertThat(email(adeolaEmail, "Week 6 intro", 20)).isNotNull();
     }
 
@@ -747,6 +753,19 @@ class LiveJourneyTest {
         csc203Class = s.at("/classes/0/id").asText();
         JsonNode mine = ok(adeola.get("/api/v1/live/me/classes/" + csc203Class), 200);
         assertThat(mine.get("modeLabel").asText()).isEqualTo("Zoom");
+        assertThat(mine.has("accessLabel")).isFalse();
+
+        // Scheduled 20 minutes ahead: both reminders' times have passed, so they are skipped, never sent late.
+        ZonedDateTime soon = ZonedDateTime.now(lagos).plusMinutes(21).withSecond(0).withNano(0);
+        if (soon.toLocalDate().equals(today)) {
+            JsonNode quick = ok(lawalB.post("/api/v1/live/classes", scheduleBody("Quick catch-up", today,
+                    String.format("%02d:%02d", soon.getHour(), soon.getMinute()), 30, null, "LINK", "https://zoom.us/j/81234567891")), 201);
+            assertThat(quick.at("/classes/0/reminders/soon").asText()).isEqualTo("SKIPPED");
+            assertThat(quick.at("/classes/0/reminders/soonNote").asText()).isEqualTo("Skipped: the class was scheduled less than 30 minutes ahead");
+            assertThat(quick.at("/classes/0/reminders/dayBefore").asText()).isEqualTo("SKIPPED");
+            jobs();
+            assertThat(ok(lawalB.get("/api/v1/live/classes/" + quick.at("/classes/0/id").asText()), 200).at("/reminders/soon").asText()).isEqualTo("SKIPPED");
+        }
         assertThat(error(lawalB.post("/api/v1/live/classes", scheduleBody("Mine", thursday, "08:00", 60, null, "GOOGLE_MEET", null)), 403)).isEqualTo("not_your_course");
     }
 }

@@ -107,7 +107,7 @@ public class LiveJobs {
         Series s = tx.execute(st -> series.findInTenant(c.getSeriesId()).orElse(null));
         if (s == null || !s.ready()) return 0;
         String template = null;
-        if (Reminders.soonDue(now, c.getStartsAt(), c.getReminderSoonAt())) template = "live.reminder_soon";
+        if (Reminders.soonDue(now, c.getStartsAt(), c.getReminderSoonAt(), c.isReminderSoonSkipped())) template = "live.reminder_soon";
         else if (Reminders.dayDue(now, c.getStartsAt(), c.getReminderDayAt(), c.isReminderDaySkipped())) template = "live.reminder_day";
         if (template == null) return 0;
         String t = template;

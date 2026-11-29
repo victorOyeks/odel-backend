@@ -70,8 +70,19 @@ public class Views {
 
     ReminderView reminders(LiveClass c) {
         String day = c.cancelled() && c.getReminderDayAt() == null ? "STOPPED" : c.getReminderDayAt() != null ? "SENT" : c.isReminderDaySkipped() ? "SKIPPED" : "DUE";
-        String soon = c.cancelled() && c.getReminderSoonAt() == null ? "STOPPED" : c.getReminderSoonAt() != null ? "SENT" : "DUE";
-        return new ReminderView(day, c.getReminderDayAt(), soon, c.getReminderSoonAt(), c.cancelled() ? "Reminders stopped: the class is cancelled" : REMINDERS);
+        String soon = c.cancelled() && c.getReminderSoonAt() == null ? "STOPPED" : c.getReminderSoonAt() != null ? "SENT" : c.isReminderSoonSkipped() ? "SKIPPED" : "DUE";
+        String how = c.getMovedAt() != null ? "moved" : "scheduled";
+        String dayNote = day.equals("SKIPPED") ? "Skipped: the class was " + how + " less than 24 hours ahead" : day.equals("STOPPED") ? "Stopped: the class is cancelled" : null;
+        String soonNote = soon.equals("SKIPPED") ? "Skipped: the class was " + how + " less than 30 minutes ahead" : soon.equals("STOPPED") ? "Stopped: the class is cancelled" : null;
+        return new ReminderView(day, c.getReminderDayAt(), dayNote, soon, c.getReminderSoonAt(), soonNote,
+                c.cancelled() ? "Reminders stopped: the class is cancelled" : REMINDERS);
+    }
+
+    /** OPEN: anyone with the link joins at once. Anything else (or unknown, for rooms made before 29 Nov): the host lets guests in. */
+    public static String accessLabel(Series s) {
+        if (s.getMode() != Series.Mode.GOOGLE_MEET) return null;
+        if ("OPEN".equals(s.getAccessType())) return "Open access: students join straight away, no \"Ask to join\".";
+        return "Students without a Google account wait for you to let them in (Google's setting for this account).";
     }
 
     Moved moved(LiveClass c) {
@@ -143,6 +154,7 @@ public class Views {
                 c.getTitle(), c.getNote(), Labels.date(c.getStartsAt()), hhmm(c.getStartsAt()), hhmm(c.getEndsAt()), c.getStartsAt(), c.getEndsAt(),
                 c.getDurationMinutes(), Labels.when(c.getStartsAt(), c.getEndsAt()), s.getMode().name(), modeLabel(s, true),
                 s.getLinkProvider() == null ? null : s.getLinkProvider().name(), s.getJoinUrl(), s.getLinkStatus().name(), s.getLinkError(),
+                s.getMode() == Series.Mode.GOOGLE_MEET ? s.getAccessType() : null, accessLabel(s),
                 c.getStatus().name(), st[0], st[1], canStart, canEdit, students, told, reminders(c), moved(c), cancelled(c),
                 attendanceSummary(c, rows, names), recording(c), message);
     }
