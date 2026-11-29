@@ -34,6 +34,8 @@ public class GoogleMeetingProvider implements MeetingProvider {
     static final String REVOKE = "https://oauth2.googleapis.com/revoke";
     static final String USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
     static final String CALENDAR = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+    static final String MEET_SPACES = "https://meet.googleapis.com/v2/spaces/";
+    static final java.time.format.DateTimeFormatter RFC3339 = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
     static final String MEET = "https://meet.googleapis.com/v2/";
     static final String DRIVE = "https://www.googleapis.com/drive/v3/files/";
     static final DateTimeFormatter INSTANCE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
@@ -136,7 +138,14 @@ public class GoogleMeetingProvider implements MeetingProvider {
             if (res.statusCode() == 404) return null;
             if (res.statusCode() / 100 != 2) {
                 String msg = "";
-                try { msg = json.readTree(res.body()).path("error").path("message").asText(""); } catch (Exception ignored) { }
+                try {
+                    JsonNode err = json.readTree(res.body()).path("error");
+                    msg = err.path("message").asText("");
+                    String reason = err.path("errors").path(0).path("reason").asText(err.path("status").asText(""));
+                    if (!reason.isEmpty()) msg = msg + " (" + reason + ")";
+                } catch (Exception ignored) { }
+                String body = res.body() == null ? "" : res.body().replaceAll("\\s+", " ");
+                log.warn("Google {} {} answered {}: {}", method, url.replaceAll("\\?.*$", ""), res.statusCode(), body.length() > 600 ? body.substring(0, 600) : body);
                 throw new ProviderException("Google answered " + res.statusCode() + (msg.isEmpty() ? "" : ": " + msg));
             }
             return res.body() == null || res.body().isBlank() ? json.createObjectNode() : json.readTree(res.body());
@@ -150,7 +159,8 @@ public class GoogleMeetingProvider implements MeetingProvider {
     // ------------------------------------------------------------------ Calendar
 
     private static Map<String, String> when(Instant t) {
-        return Map.of("dateTime", t.atZone(Labels.LAGOS).toOffsetDateTime().toString(), "timeZone", "Africa/Lagos");
+        // RFC 3339 with seconds: OffsetDateTime.toString() drops ":00" seconds ("10:45+01:00"), which Calendar refuses (400).
+        return Map.of("dateTime", RFC3339.format(t.atZone(Labels.LAGOS)), "timeZone", "Africa/Lagos");
     }
 
     @Override
@@ -184,7 +194,23 @@ public class GoogleMeetingProvider implements MeetingProvider {
         }
         String code = e.path("conferenceData").path("conferenceId").asText(null);
         if (code == null) code = link.replaceAll("^.*/", "");
+        openAccess(accessToken, code);
         return new Created(id, link, code);
+    }
+
+    /**
+     * Best effort: make the Meet room open so students without a Google account join without the host admitting them
+     * (needs the meetings.space.created scope). Personal Gmail and some Workspace policies refuse it; the class still works,
+     * with the host letting guests in.
+     */
+    void openAccess(String accessToken, String meetingCode) {
+        if (meetingCode == null || meetingCode.isBlank()) return;
+        try {
+            call("PATCH", MEET_SPACES + enc(meetingCode) + "?updateMask=config.accessType", accessToken, Map.of("config", Map.of("accessType", "OPEN")));
+            log.info("Meet room {} set to open access", meetingCode);
+        } catch (ProviderException ex) {
+            log.info("Meet room {} kept Google's default access (host admits guests): {}", meetingCode, ex.getMessage());
+        }
     }
 
     static String instanceId(Occurrence o) {

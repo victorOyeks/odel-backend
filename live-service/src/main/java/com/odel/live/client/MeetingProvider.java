@@ -13,7 +13,8 @@ import java.util.List;
  */
 public interface MeetingProvider {
     String SCOPES = "openid email profile https://www.googleapis.com/auth/calendar.events "
-            + "https://www.googleapis.com/auth/meetings.space.readonly https://www.googleapis.com/auth/drive.meet.readonly";
+            + "https://www.googleapis.com/auth/meetings.space.readonly https://www.googleapis.com/auth/meetings.space.created "
+            + "https://www.googleapis.com/auth/drive.meet.readonly";
 
     String mode();
 
