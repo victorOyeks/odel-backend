@@ -15,6 +15,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `registration-service` | 9307 | Course registration per semester: window, compulsory / elective / carry-over courses, unit limits, the fee block (asks payment-service), PDF slip, late registration and course changes decided by the centre coordinator, the registrations report and rules (schema `registration`) |
 | `content-service` | 9308 | Teach and learn: a course per semester (offering), weeks that open on a date, ordered items (videos on Bunny Stream behind a `VideoGateway` with a fake for local work, documents in storage, slides and notes converted to PDF by LibreOffice, links, text pages), signed playback per quality with sizes and an audio-only file, progress per student, the lecturer's progress table, announcements, copying last session's course (schema `content`) |
 | `live-service` | 9309 | Live classes: the lecturer's Google connection, classes scheduled once or weekly with a Google Meet link (or a pasted Teams/Zoom/other link) behind a `MeetingProvider` with a fake for local work, clash check, reminders 24 h and 30 min before, Join from 10 minutes before, move/cancel told at once, attendance from Meet's participant report or the meeting's participant CSV matched by the matric number in the name, Meet recordings copied from Drive to Bunny into the course week (schema `live`) |
+| `cbt-service` | 9311 | CBT and the exam timetable: slots by centre, room and time within working computers (centres with "Runs CBT"), carry-over clash check and special slots, eligibility (registered and fee paid), seats and exam slips with a slip code (kept only as a keyed hash), the exam hall (sign-in at the seat by matric number and slip code, the paper cached in the browser, answers synced by sequence number so nothing is lost or counted twice, the server's clock), the exam-day console for invigilators and coordinators, absentees and make-ups; hands finished attempts to exam-service for marking (schema `cbt`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
 
@@ -72,6 +73,11 @@ Payments run with the fake gateway locally (`ODEL_PAYSTACK_MODE=fake`, the defau
 `/api/v1/dev/payments/checkout/{reference}` and `POST /api/v1/dev/payments/{reference}/simulate` plays any Paystack outcome with a signed
 webhook. With `ODEL_PAYSTACK_MODE=paystack` and `ODEL_PAYSTACK_SECRET_KEY` (environment only) it talks to api.paystack.co; Paystack's
 webhook URL is `https://<api host>/api/v1/payments/webhooks/paystack`.
+
+CBT (B5): cbt-service asks exam-service (:9310) for papers and hands it submissions (`ODEL_CBT_EXAM_MODE=http`, the default). In the dev
+profile `POST /api/v1/dev/cbt/exams` makes a stand-in exam (used by `CbtJourneyTest` and the load test), `PUT /api/v1/dev/cbt/clock`
+moves cbt-service's own clock and `POST /api/v1/dev/cbt/jobs/run` runs time-up, auto-end and the hand-over now. The answer-sync load test:
+`java scripts/load/CbtSyncLoad.java --host <slug>.localhost:3000 --candidates 500 --offline 0.3` (any existing university's host).
 
 Videos run with the fake host locally (`ODEL_VIDEO_MODE=fake`, the default): an upload goes to `PUT /api/v1/dev/content/videos/{id}/upload`, the
 video becomes ready on its own after `ODEL_FAKE_VIDEO_READY_SECONDS` (20) or when `POST /api/v1/dev/content/videos/{id}/simulate` says so (READY,
