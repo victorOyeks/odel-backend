@@ -78,7 +78,16 @@ public final class CbtDtos {
     public record ClockView(String status, Instant startedAt, Instant endsAt, String endsAtLabel, long remainingSeconds, int extraMinutes,
                             String pausedReason, String warning) {}
 
-    public record SyncEvent(Integer seq, String questionId, JsonNode answer, Instant at) {}
+    /**
+     * One sequenced change from the hall: an answer change, or (with {@code flag} set) "flag for review" on or off for a question.
+     * A flag event carries no answer and never touches the answers.
+     */
+    public record SyncEvent(Integer seq, String questionId, JsonNode answer, Instant at, Boolean flag) {
+        /** A flag or unflag, not an answer change. */
+        public boolean flagEvent() {
+            return flag != null;
+        }
+    }
 
     public record SyncIn(List<SyncEvent> events, Integer lastSeq, @com.fasterxml.jackson.annotation.JsonProperty("final") Boolean fin, Integer finalSeq,
                          Instant offlineSince) {}
@@ -88,8 +97,14 @@ public final class CbtDtos {
     /** One stored answer handed back at sign-in (another computer): her latest per question, as the sync posted it, and the seq it came from. */
     public record StoredAnswer(String questionId, JsonNode answer, int seq, Instant answeredAt) {}
 
+    /** A question she has flagged for review, and the seq of the flag event (the highest seq wins, as for answers). */
+    public record StoredFlag(String questionId, boolean flagged, int seq) {}
+
+    /** A flagged question handed back at sign-in (answered or not). */
+    public record FlagView(String questionId, int seq) {}
+
     /** Where the server's copy of her answers stands at sign-in: the browser seeds its store and numbers from {@code nextSeq}. */
-    public record ResumeState(int lastSeq, int ackedThrough, int nextSeq, List<String> missing, List<StoredAnswer> answers) {}
+    public record ResumeState(int lastSeq, int ackedThrough, int nextSeq, List<String> missing, List<StoredAnswer> answers, List<FlagView> flagged) {}
 
     public record SyncOut(List<Integer> acked, int ackedThrough, List<String> missing, List<Rejected> rejected, Instant serverTime, ClockView clock,
                           String state, boolean submitted, String receiptCode, String message) {}

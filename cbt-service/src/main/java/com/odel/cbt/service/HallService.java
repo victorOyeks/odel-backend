@@ -282,6 +282,7 @@ public class HallService {
         out.put("nextSeq", r.nextSeq());
         out.put("missing", r.missing());
         out.put("answers", r.answers());
+        out.put("flagged", r.flagged());
         return out;
     }
 
@@ -304,7 +305,9 @@ public class HallService {
                     Timestamp t = rs.getTimestamp(4);
                     return new StoredAnswer(rs.getString(1), v, rs.getInt(3), t == null ? null : t.toInstant());
                 }, a.getId(), tenant);
-        return ResumeRules.of(a.getAckedThrough(), above, answers);
+        List<StoredFlag> flags = jdbc.query("select question_id, flagged, seq from flags where attempt_id = ? and tenant_id = ? order by seq",
+                (rs, n) -> new StoredFlag(rs.getString(1), rs.getBoolean(2), rs.getInt(3)), a.getId(), tenant);
+        return ResumeRules.of(a.getAckedThrough(), above, answers, flags);
     }
 
     String receipt() {
@@ -513,7 +516,8 @@ public class HallService {
             }
             if (e.questionId() == null || e.questionId().isBlank() || e.questionId().length() > 100) { consumed.add(new Rejected(seq, "bad_question")); continue; }
             if (onPaper != null && !onPaper.contains(e.questionId())) { consumed.add(new Rejected(seq, "not_on_paper")); continue; }
-            String ans = e.answer() == null || e.answer().isNull() ? null : e.answer().toString();
+            // a flag event carries no answer (anything sent with it is ignored)
+            String ans = e.flagEvent() || e.answer() == null || e.answer().isNull() ? null : e.answer().toString();
             if (ans != null && ans.length() > MAX_ANSWER) { consumed.add(new Rejected(seq, "answer_too_long")); continue; }
             if (!st.started()) { consumed.add(new Rejected(seq, "not_started")); continue; }
             if (hardEnd != null && e.at() != null && e.at().isAfter(hardEnd)) { consumed.add(new Rejected(seq, "after_time")); continue; }
@@ -525,7 +529,7 @@ public class HallService {
             for (Rejected r : consumed) {
                 SyncEvent e = bySeq.get(r.seq());
                 refused.add(new SyncEvent(e.seq(), e.questionId() == null ? "" : e.questionId().length() > 100 ? e.questionId().substring(0, 100) : e.questionId(),
-                        null, e.at()));
+                        null, e.at(), e.flag()));
                 why.put(r.seq(), r.reason());
             }
             insertRefused(a.getId(), tenant, refused, why, now);
@@ -554,13 +558,19 @@ public class HallService {
             if (!storable.isEmpty()) {
                 List<Integer> inserted = insertEvents(a.getId(), tenant, storable, now);
                 Set<Integer> ins = new HashSet<>(inserted);
-                // the newest new event per question goes to answers (an older one never overwrites a newer one)
+                // the newest new event per question goes to answers, or to flags for a flag event (an older one never overwrites a newer
+                // one); flags never touch the answers, so they never count towards marking
                 Map<String, SyncEvent> newest = new HashMap<>();
-                for (SyncEvent e : storable) if (ins.contains(e.seq())) newest.merge(e.questionId(), e, (x, y) -> x.seq() >= y.seq() ? x : y);
+                Map<String, SyncEvent> newestFlag = new HashMap<>();
+                for (SyncEvent e : storable) {
+                    if (!ins.contains(e.seq())) continue;
+                    (e.flagEvent() ? newestFlag : newest).merge(e.questionId(), e, (x, y) -> x.seq() >= y.seq() ? x : y);
+                }
                 if (!newest.isEmpty()) upsertAnswers(a.getId(), tenant, newest.values(), now);
+                if (!newestFlag.isEmpty()) upsertFlags(a.getId(), tenant, newestFlag.values(), now);
                 a.setEvents(a.getEvents() + inserted.size());
                 storable.forEach(e -> acked.add(e.seq()));
-                if (!inserted.isEmpty()) a.setAnswered(count(a.getId()));
+                if (!newest.isEmpty()) a.setAnswered(count(a.getId()));
             }
         }
         // how far everything is in, and what is missing
@@ -592,12 +602,13 @@ public class HallService {
     List<Integer> insertEvents(UUID attemptId, UUID tenant, List<SyncEvent> es, Instant now) {
         Integer[] seqs = es.stream().map(SyncEvent::seq).toArray(Integer[]::new);
         String[] qs = es.stream().map(SyncEvent::questionId).toArray(String[]::new);
-        String[] ans = es.stream().map(e -> e.answer() == null || e.answer().isNull() ? null : e.answer().toString()).toArray(String[]::new);
+        String[] ans = es.stream().map(e -> e.flagEvent() || e.answer() == null || e.answer().isNull() ? null : e.answer().toString()).toArray(String[]::new);
+        Boolean[] flag = es.stream().map(SyncEvent::flag).toArray(Boolean[]::new);
         Timestamp[] at = es.stream().map(e -> e.at() == null ? null : Timestamp.from(e.at())).toArray(Timestamp[]::new);
         return jdbc.query(con -> {
             PreparedStatement ps = con.prepareStatement("""
-                    insert into answer_events (attempt_id, seq, tenant_id, question_id, answer, client_at, received_at)
-                    select ?, x.seq, ?, x.q, x.a, x.at, ? from unnest(?::int4[], ?::text[], ?::text[], ?::timestamptz[]) as x(seq, q, a, at)
+                    insert into answer_events (attempt_id, seq, tenant_id, question_id, answer, client_at, received_at, flag)
+                    select ?, x.seq, ?, x.q, x.a, x.at, ?, x.f from unnest(?::int4[], ?::text[], ?::text[], ?::timestamptz[], ?::bool[]) as x(seq, q, a, at, f)
                     on conflict (attempt_id, seq) do nothing returning seq""");
             ps.setObject(1, attemptId);
             ps.setObject(2, tenant);
@@ -606,6 +617,7 @@ public class HallService {
             ps.setArray(5, con.createArrayOf("text", qs));
             ps.setArray(6, con.createArrayOf("text", ans));
             ps.setArray(7, con.createArrayOf("timestamptz", at));
+            ps.setArray(8, con.createArrayOf("bool", flag));
             return ps;
         }, (rs, n) -> rs.getInt(1));
     }
@@ -613,8 +625,8 @@ public class HallService {
     void insertRefused(UUID attemptId, UUID tenant, List<SyncEvent> es, Map<Integer, String> why, Instant now) {
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement("""
-                    insert into answer_events (attempt_id, seq, tenant_id, question_id, answer, client_at, received_at, rejected)
-                    select ?, x.seq, ?, x.q, null, x.at, ?, x.r from unnest(?::int4[], ?::text[], ?::timestamptz[], ?::text[]) as x(seq, q, at, r)
+                    insert into answer_events (attempt_id, seq, tenant_id, question_id, answer, client_at, received_at, rejected, flag)
+                    select ?, x.seq, ?, x.q, null, x.at, ?, x.r, x.f from unnest(?::int4[], ?::text[], ?::timestamptz[], ?::text[], ?::bool[]) as x(seq, q, at, r, f)
                     on conflict (attempt_id, seq) do nothing""");
             ps.setObject(1, attemptId);
             ps.setObject(2, tenant);
@@ -623,6 +635,7 @@ public class HallService {
             ps.setArray(5, con.createArrayOf("text", es.stream().map(SyncEvent::questionId).toArray()));
             ps.setArray(6, con.createArrayOf("timestamptz", es.stream().map(e -> e.at() == null ? null : Timestamp.from(e.at())).toArray()));
             ps.setArray(7, con.createArrayOf("text", es.stream().map(e -> why.get(e.seq())).toArray()));
+            ps.setArray(8, con.createArrayOf("bool", es.stream().map(SyncEvent::flag).toArray()));
             return ps;
         });
     }
@@ -644,6 +657,25 @@ public class HallService {
             ps.setArray(5, con.createArrayOf("int4", list.stream().map(SyncEvent::seq).toArray()));
             ps.setArray(6, con.createArrayOf("text", list.stream().map(e -> e.answer() == null || e.answer().isNull() ? null : e.answer().toString()).toArray()));
             ps.setArray(7, con.createArrayOf("timestamptz", list.stream().map(e -> e.at() == null ? null : Timestamp.from(e.at())).toArray()));
+            return ps;
+        });
+    }
+
+    /** The latest flag state per question (the highest seq wins, whatever order the events arrive in). */
+    void upsertFlags(UUID attemptId, UUID tenant, Collection<SyncEvent> es, Instant now) {
+        List<SyncEvent> list = new ArrayList<>(es);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement("""
+                    insert into flags (attempt_id, question_id, tenant_id, seq, flagged, updated_at)
+                    select ?, x.q, ?, x.seq, x.f, ? from unnest(?::text[], ?::int4[], ?::bool[]) as x(q, seq, f)
+                    on conflict (attempt_id, question_id) do update set seq = excluded.seq, flagged = excluded.flagged, updated_at = excluded.updated_at
+                    where flags.seq < excluded.seq""");
+            ps.setObject(1, attemptId);
+            ps.setObject(2, tenant);
+            ps.setTimestamp(3, Timestamp.from(now));
+            ps.setArray(4, con.createArrayOf("text", list.stream().map(SyncEvent::questionId).toArray()));
+            ps.setArray(5, con.createArrayOf("int4", list.stream().map(SyncEvent::seq).toArray()));
+            ps.setArray(6, con.createArrayOf("bool", list.stream().map(SyncEvent::flag).toArray()));
             return ps;
         });
     }

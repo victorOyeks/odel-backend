@@ -202,7 +202,8 @@ No CSRF header is needed (no cookie is used). Times are the server's: every answ
  "receiptCode":"CBT-8Q4K-2219","resumed":false,"pausedSecondsCredited":0,"seatNote":null | "Your seat is A-14. Please move to it.",
  "clock":Clock,"serverTime",
  "lastSeq":17,"ackedThrough":17,"nextSeq":18,"missing":[],
- "answers":[{"questionId":"q-…","answer":{"optionIds":["o3"]},"seq":12,"answeredAt":"…"}]}
+ "answers":[{"questionId":"q-…","answer":{"optionIds":["o3"]},"seq":12,"answeredAt":"…"}],
+ "flagged":[{"questionId":"q-…","seq":14}]}
 ```
 **Her answers come back at sign-in (another computer).** Every sign-in (first or again) says where the server's copy of her answers
 stands, so a computer with nothing saved (she was moved, or her computer died) carries on where she was:
@@ -212,10 +213,14 @@ stands, so a computer with nothing saved (she was moved, or her computer died) c
   refused as `not_on_paper` and so closes the gap, or the final batch waits for them).
 - `nextSeq` = `lastSeq + 1`: the seq her next answer change gets. A browser that still has its own copy numbers from
   `max(its own next seq, nextSeq)`; unsent events it holds at or below `lastSeq` that the server already has from another computer
-  are renumbered above it (or dropped when a newer answer to the same question is on the server), so nothing is lost or stored twice.
+  are renumbered above it (or dropped when a newer answer to the same question is on the server; unsent flag events are renumbered,
+  their effect is the same whichever computer's comes last), so nothing is lost or stored twice.
 - `answers`: her latest stored answer per question (the highest seq wins, as in the sync), in seq order, `answer` exactly as the browser
   posted it (section 9); cleared answers are left out. Only what she sent: never a correct answer, a mark or the paper's key.
-  Flags ("come back to this one") are not sent to the server, so they stay on the computer where she set them.
+- `flagged`: the questions she has flagged for review ("come back to this one"), answered or not, in seq order, each with the seq of
+  the flag event that set it (the newest flag event per question wins, as for answers); unflagged questions are left out. Flags are
+  sent through the sync like answers (below), so they follow her to another computer. They never count towards marking: they are not
+  answers, not in `answered`, and not handed to exam-service.
 Read-only and the same on every sign-in until she answers again; only the matric number and slip code (the sign-in itself) open it,
 and the new token is the only one that can sync from then on.
 Signing in again on the same attempt (a reload, a power cut on this computer E-30, or another computer after a move) gives a new token
@@ -245,11 +250,16 @@ exam-service unreachable → `503 paper_unavailable` "The exam paper could not b
  "lastSeq":19,"final":false,"finalSeq":null,"offlineSince":null}
 ```
 `seq` starts at 1 per attempt and goes up by one for every saved change (the browser's outbox, kept in IndexedDB); on another computer
-it carries on from sign-in's `nextSeq`. Rules:
+it carries on from sign-in's `nextSeq`. **Flags** are changes too: `{"seq":18,"questionId":"q-…","flag":true,"at":"…"}` flags a
+question for review and `"flag":false` unflags it. An event with `flag` (true or false) is a flag event: it carries no answer (an
+`answer` sent with it is ignored), never changes her answers and follows every rule below (stored once, the highest seq per question
+wins among flag events, gaps, refusals such as `not_on_paper` or `after_time`, nothing after `finalSeq`). An event without `flag` (or
+with `"flag":null`) is an answer change. Rules:
 - **Idempotent**: an event `(attempt, seq)` is stored once (replays are acknowledged and change nothing).
 - **Out of order**: each question keeps the answer with the highest `seq`; an older event never overwrites a newer one.
 - Every event in a batch is acknowledged once it is stored (`acked`); the browser deletes acknowledged events from its outbox.
-- `ackedThrough` is the highest `n` with every seq `1…n` stored; `missing` lists the gaps below `lastSeq` (the browser sends them again).
+- `ackedThrough` is the highest `n` with every seq `1…n` stored; `missing` lists the gaps below `lastSeq` as ranges `"6-7"` or `"9"`
+  (strings, at most 50; the browser sends them again).
 - `final:true` with `finalSeq`: the exam is submitted once every seq up to `finalSeq` is in (`submitted:true`); until then `missing`
   says what to send. Events after `finalSeq` are refused.
 - After time is up the browser submits by itself (online or offline, E-28); offline it keeps the final batch and posts it when back.
