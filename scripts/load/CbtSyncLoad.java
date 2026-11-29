@@ -175,10 +175,18 @@ public class CbtSyncLoad {
         if (setup.status() != 200) throw new IllegalStateException("setup " + setup.status() + " " + setup.body());
         String slotId = str(setup.body(), "slotId");
         List<Candidate> cs = new ArrayList<>();
-        Matcher m = Pattern.compile("\\{\"matricNumber\":\"([^\"]+)\",\"slipCode\":\"([^\"]+)\",\"hallKey\":\"([^\"]+)\"}").matcher(setup.body());
+        String list = setup.body().substring(setup.body().indexOf("\"candidates\":["));
+        Matcher m = Pattern.compile("\\{[^{}]*}").matcher(list);
         Random r = new Random(42);
         int n = 0;
-        while (m.find()) cs.add(new Candidate(m.group(1), m.group(2), m.group(3), r.nextDouble() < offline, n++));
+        List<String[]> found = new ArrayList<>();
+        while (m.find()) found.add(new String[]{str(m.group(), "matricNumber"), str(m.group(), "slipCode"), str(m.group(), "hallKey")});
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < found.size(); i++) order.add(i);
+        Collections.shuffle(order, r);
+        Set<Integer> drop = new HashSet<>(order.subList(0, (int) Math.round(offline * found.size())));
+        for (String[] f : found) { cs.add(new Candidate(f[0], f[1], f[2], drop.contains(n), n)); n++; }
+        if (cs.isEmpty()) throw new IllegalStateException("no candidates in " + setup.body());
         long offlineCount = cs.stream().filter(c -> c.dropsOffline).count();
         System.out.printf("Slot %s · %d candidates · %d drop offline for %d s · %d answers each%n", slotId, cs.size(), offlineCount, burstMs / 1000, answers);
 
