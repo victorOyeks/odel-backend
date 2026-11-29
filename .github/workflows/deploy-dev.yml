@@ -125,21 +125,23 @@ jobs:
 
       # Ships the jar straight to the VPS over SSH; nothing needs to live in Actions artifact storage.
       - name: SCP jar to Dev VPS
+        timeout-minutes: 15
         run: |
           mkdir -p ~/.ssh
           printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+          # A stalled transfer is cut after 60s without replies (ServerAlive) or 5 minutes in all, then retried.
           # Build jobs reach the box at the same moment; every remote step retries with a pause before giving up.
           remote() { for i in 1 2 3 4 5 6 7 8; do "$@" && return 0; echo "attempt $i failed, retrying in $((i*10))s"; sleep $((i*10)); done; return 1; }
           sleep $((RANDOM % 20))
           jar=$(ls ${{ matrix.service }}/target/*.jar | head -1)
           dest="${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}"
           dir="/opt/odel-dev/${{ matrix.service }}"
-          remote ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$dest" "mkdir -p $dir"
-          remote scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$jar" "$dest:$dir/app-new.jar.part"
+          remote ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$dest" "mkdir -p $dir"
+          remote timeout 300 scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$jar" "$dest:$dir/app-new.jar.part"
           # The marker ties the staged jar to this commit, so a jar left behind by an earlier run is never deployed.
-          remote ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$dest" \
+          remote ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$dest" \
             "mv $dir/app-new.jar.part $dir/app-new.jar && echo '${{ github.sha }}' > $dir/app-new.sha"
           rm -f ~/.ssh/deploy_key
 
