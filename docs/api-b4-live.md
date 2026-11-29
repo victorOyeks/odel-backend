@@ -107,7 +107,7 @@ Body as `POST /live/classes`. Answers
  "problems":{}}
 ```
 Always `200` while the drawer is half filled: the checks of `POST /live/classes` (title, date, time, `until`, link…) come back in
-`problems` (field → message, the same wording) with no dates and no clashes, so nothing turns red as she types; Schedule shows them.
+`problems` (field → message, the same wording) with no dates, no clashes and `buttonLabel` "Schedule class", so nothing turns red as she types; Schedule shows them.
 Only access (`403`) and an unknown semester stay errors.
 
 ### `POST /live/classes` (LC-02 "Schedule 9 classes")

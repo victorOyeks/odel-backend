@@ -266,7 +266,7 @@ public class ScheduleService {
         } catch (ApiException e) {
             if (e.status() != HttpStatus.BAD_REQUEST || !"invalid".equals(e.code())) throw e;
             Map<String, String> problems = e.fields() == null || e.fields().isEmpty() ? Map.of("form", e.getMessage()) : e.fields();
-            return new Preview(List.of(), 0, null, null, List.of(), null, problems);
+            return new Preview(List.of(), 0, null, "Schedule class", List.of(), null, problems);
         }
         ClashCheck c = check(p.hostId(), p.course().course().id(), p.wanted(), p.dates(), p.start(), p.minutes(), Set.of(), p.mode() == Series.Mode.GOOGLE_MEET);
         int n = p.dates().size();
