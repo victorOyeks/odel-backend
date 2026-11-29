@@ -599,7 +599,7 @@ class ContentJourneyTest {
         assertThat(a.at("/author/initials").asText()).isEqualTo("FB");
         JsonNode mail = email(adeolaEmail, "CSC 201: Week 5 slides are up", 30);
         assertThat(mail).isNotNull();
-        assertThat(mail.get("body").asText()).contains("Dr Funmi Bello posted an announcement").contains("/courses/" + csc201 + "/announcements/");
+        assertThat(mail.get("body").asText()).contains("Dr Funmi Bello posted an announcement").contains("/courses/" + csc201 + "?tab=announcements");
         boolean bell = false;
         for (JsonNode n : ok(adeola.get("/api/v1/notifications"), 200).get("items")) bell |= n.get("title").asText().equals("CSC 201 · Week 5 slides are up; live class on Thursday");
         assertThat(bell).isTrue();

@@ -43,7 +43,9 @@ public class SecurityConfig {
                             // Paystack posts webhooks without a session or CSRF token; the HMAC signature is checked instead (B2).
                             "/api/v1/payments/webhooks/**", "/api/v1/dev/payments/**",
                             // Bunny Stream's encoding webhook (checked against Bunny's API) and the fake video host's upload (B3).
-                            "/api/v1/content/webhooks/**", "/api/v1/dev/content/videos/**"))
+                            "/api/v1/content/webhooks/**", "/api/v1/dev/content/videos/**",
+                            // The dev stand-ins for Google's consent page and the fake Meet (B4, dev profile only).
+                            "/api/v1/dev/live/**"))
             // SAMEORIGIN, not Spring's DENY: the portal shows course PDFs inline in an iframe, and in dev they come from this origin
             // (/api/v1/dev/storage). In production they come from R2 (another origin, which sends no X-Frame-Options).
             .headers(h -> h.frameOptions(f -> f.sameOrigin()))
@@ -68,6 +70,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/v1/payments/webhooks/**").permitAll()
                     // Bunny Stream's webhook (content-service looks the video up through Bunny's API before trusting it) (B3).
                     .requestMatchers("/api/v1/content/webhooks/**").permitAll()
+                    // Google's redirect after a lecturer connects her account (B4): on the API host, no session; the state decides.
+                    .requestMatchers("/api/v1/live/google/callback").permitAll()
                     .requestMatchers("/api/v1/session", "/api/v1/session/**", "/api/v1/auth/mfa/**",
                             "/api/v1/auth/sign-out", "/api/v1/me/active-role").authenticated()
                     .requestMatchers("/api/v1/platform/**").hasAuthority("ROLE_SUPER_ADMIN")

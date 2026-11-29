@@ -14,6 +14,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `payment-service` | 9306 | The platform fee per student per semester: Paystack (hosted checkout, USSD and transfer by the Charge API) behind a `PaymentGateway` interface with a fake for local work, subaccount split (₦12,000 provider / ₦3,000 centre), signed and idempotent webhook, 30-minute re-check, automatic refund of a second payment, reversals, PDF receipts, the university's payments list and the provider's settlement report (schema `payment`) |
 | `registration-service` | 9307 | Course registration per semester: window, compulsory / elective / carry-over courses, unit limits, the fee block (asks payment-service), PDF slip, late registration and course changes decided by the centre coordinator, the registrations report and rules (schema `registration`) |
 | `content-service` | 9308 | Teach and learn: a course per semester (offering), weeks that open on a date, ordered items (videos on Bunny Stream behind a `VideoGateway` with a fake for local work, documents in storage, slides and notes converted to PDF by LibreOffice, links, text pages), signed playback per quality with sizes and an audio-only file, progress per student, the lecturer's progress table, announcements, copying last session's course (schema `content`) |
+| `live-service` | 9309 | Live classes: the lecturer's Google connection, classes scheduled once or weekly with a Google Meet link (or a pasted Teams/Zoom/other link) behind a `MeetingProvider` with a fake for local work, clash check, reminders 24 h and 30 min before, Join from 10 minutes before, move/cancel told at once, attendance from Meet's participant report or the meeting's participant CSV matched by the matric number in the name, Meet recordings copied from Drive to Bunny into the course week (schema `live`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
 
@@ -79,6 +80,12 @@ ENCODING, FAILED), and `POST /api/v1/dev/content/jobs/run` runs the conversion a
 `https://<api host>/api/v1/content/webhooks/bunny`. Slides become PDFs only where LibreOffice (`soffice`) is installed; elsewhere they are
 kept as the original file. The audio-only file needs `ffmpeg`.
 
+Live classes run with the fake Google locally (`ODEL_LIVE_MODE=fake`, the default): "Connect Google" goes to a typed-email consent page
+(`/api/v1/dev/live/google/consent`), Meet links open `/api/v1/dev/live/meet/{code}`, and `/api/v1/dev/live/*` posts a class's participant
+report, says when its recording appears, makes links fail or an account need reconnecting, moves live-service's own clock (reminders,
+Join, the jobs) and runs the jobs now. With `ODEL_LIVE_MODE=google` and `ODEL_GOOGLE_LIVE_CLIENT_ID` / `_SECRET` (environment only) it
+uses Google Calendar, Meet and Drive; Google's redirect URI is `https://<api host>/api/v1/live/google/callback`.
+
 Offline Maven (this machine cannot reach Maven Central): `.mvn/maven.config` lets Maven use what is in `~/.m2`; add `-o`.
 
 ## Tests
@@ -93,7 +100,11 @@ and `RegistrationJourneyTest` (B2: course registration, slip, late and change re
 each student's fee answer through the dev-only `PUT /api/v1/dev/registration/fee-status`) and `ContentJourneyTest` (B3: Dr Bello builds CSC 201 week 5
 with a video, notes, slides, a link and a page; the video is prepared by the fake Bunny host and its webhook, a second one fails and is uploaded again;
 Adeola watches at 360p, switches to audio, reads the slides and finishes the week; Dr Bello's progress table, the coordinator's centre-only view,
-the announcement by bell and email, the item menu, copying last session's course, and every refusal).
+the announcement by bell and email, the item menu, copying last session's course, and every refusal) and `LiveJourneyTest` (B4, fake Google: Dr Bello connects Google, schedules CSC 201 weekly with a Meet link,
+Adeola is told and reminded 24 h and 30 min before, Join opens 10 minutes before, Meet's participant report is matched (a nickname matched,
+a guest dismissed, 20 minutes absent and corrected with a reason), the recording is copied to week 5, the next class moves to Friday;
+Google not connected or expired, the link failing, clashes, a cancelled class, joining after the end, no recording after 24 hours,
+attendance from a Zoom CSV, a pasted Zoom link and every refusal).
 
 ```bash
 ODEL_E2E_GATEWAY=http://localhost:9300 mvn -pl e2e-tests test -Dtest=PlatformBaseJourneyTest
@@ -110,7 +121,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |
@@ -130,5 +141,6 @@ them in order (tenant, identity, academic, student, payment, registration, conte
 - `docs/api-b2-payments.md`: B2 payments (fees per semester, Paystack, webhook, receipts, reports, settlement accounts).
 - `docs/api-b2-registration.md`: B2 course registration (window, courses, slip, late and change requests, approvals, report, centre move).
 - `docs/api-b3-content.md`: B3 teach and learn (courses, weeks, items, uploads to Bunny Stream and storage, playback, progress, announcements, copy).
+- `docs/api-b4-live.md`: B4 live classes (Google connect, scheduling, reminders, move and cancel, Join, attendance, recordings).
 - `docs/tech-stack.md`: what each technology is for.
 - Build plan: the "Build plan" tab of the presenter's guide (B0–B12).

@@ -14,6 +14,9 @@ public interface ItemRepository extends JpaRepository<Item, UUID> {
     @Query("select i from Item i where i.id = ?1")
     Optional<Item> findInTenant(UUID id);
 
+    @Query("select i from Item i where i.sourceRef = ?1")
+    Optional<Item> bySource(String sourceRef);
+
     @Query("select i from Item i where i.weekId = ?1 and i.replacesItemId is null order by i.position")
     List<Item> forWeek(UUID weekId);
 

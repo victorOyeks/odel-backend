@@ -1,10 +1,18 @@
 package com.odel.content.controller.internal;
 
 import com.odel.common.tenancy.TenantContext;
+import com.odel.content.dto.ContentDtos.HiddenIn;
+import com.odel.content.dto.ContentDtos.RecordingIn;
+import com.odel.content.dto.ContentDtos.RecordingView;
 import com.odel.content.dto.ContentDtos.StudentSummary;
+import com.odel.content.service.RecordingService;
 import com.odel.content.service.StudentContentService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.IOException;
 import java.util.UUID;
 
 /** Called by other services only (X-Internal-Key; the university in X-Odel-Tenant-Id). */
@@ -12,9 +20,11 @@ import java.util.UUID;
 @RequestMapping("/internal/content")
 public class ContentInternalController {
     private final StudentContentService student;
+    private final RecordingService recordings;
 
-    public ContentInternalController(StudentContentService student) {
+    public ContentInternalController(StudentContentService student, RecordingService recordings) {
         this.student = student;
+        this.recordings = recordings;
     }
 
     /** Home and later phases: a student's progress per course in a semester. */
@@ -22,5 +32,32 @@ public class ContentInternalController {
     public StudentSummary summary(@PathVariable UUID studentId, @RequestParam(required = false) UUID semesterId) {
         TenantContext.require();
         return student.summary(studentId, semesterId);
+    }
+
+    /** live-service (B4): the video item a class recording goes into (the same one again for the same sourceRef). */
+    @PostMapping("/recordings")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RecordingView createRecording(@RequestBody RecordingIn in) {
+        TenantContext.require();
+        return recordings.create(in);
+    }
+
+    /** live-service streams the Drive download here; it goes straight on to the video host. */
+    @PutMapping(value = "/recordings/{itemId}/file", consumes = MediaType.ALL_VALUE)
+    public RecordingView uploadRecording(@PathVariable UUID itemId, HttpServletRequest request) throws IOException {
+        TenantContext.require();
+        return recordings.upload(itemId, request.getInputStream(), request.getContentLengthLong());
+    }
+
+    @GetMapping("/recordings/{itemId}")
+    public RecordingView recording(@PathVariable UUID itemId) {
+        TenantContext.require();
+        return recordings.get(itemId);
+    }
+
+    @PutMapping("/recordings/{itemId}/hidden")
+    public RecordingView hidden(@PathVariable UUID itemId, @RequestBody HiddenIn in) {
+        TenantContext.require();
+        return recordings.hidden(itemId, in.hidden());
     }
 }

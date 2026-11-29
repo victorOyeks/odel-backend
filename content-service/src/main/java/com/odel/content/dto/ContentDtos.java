@@ -173,4 +173,13 @@ public final class ContentDtos {
     public record CourseSummary(UUID courseId, UUID offeringId, int percent, int weeksDone, int weeksTotal) {}
 
     public record StudentSummary(List<CourseSummary> items) {}
+
+    // ---- internal: class recordings from live-service (B4)
+    public record RecordingIn(UUID courseId, UUID semesterId, LocalDate classDate, String title, String sourceRef, UUID createdBy,
+                              String createdByName, Long sizeBytes) {}
+
+    public record RecordingView(UUID itemId, UUID offeringId, UUID weekId, Integer weekNumber, String kind, UUID courseId, UUID semesterId,
+                                String status, boolean hidden, Integer durationSeconds, Long sizeBytes, String videoId, String title) {}
+
+    public record HiddenIn(boolean hidden) {}
 }
