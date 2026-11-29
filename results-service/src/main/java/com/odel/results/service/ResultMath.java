@@ -61,8 +61,15 @@ public final class ResultMath {
     /** The exam score on the exam weight's scale (a 70-mark paper under 70% stays as it is). Two decimals, half up. */
     public static BigDecimal scaleExam(BigDecimal raw, BigDecimal max, int weight) {
         if (raw == null) return null;
-        if (max == null || max.signum() <= 0 || max.compareTo(BigDecimal.valueOf(weight)) == 0) return raw.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros();
-        return raw.multiply(BigDecimal.valueOf(weight)).divide(max, 2, RoundingMode.HALF_UP).stripTrailingZeros();
+        if (max == null || max.signum() <= 0 || max.compareTo(BigDecimal.valueOf(weight)) == 0) return plain(raw.setScale(2, RoundingMode.HALF_UP));
+        return plain(raw.multiply(BigDecimal.valueOf(weight)).divide(max, 2, RoundingMode.HALF_UP));
+    }
+
+    /** 24.00 → 24, 17.50 → 17.5 (never 2E+1). */
+    public static BigDecimal plain(BigDecimal v) {
+        if (v == null) return null;
+        BigDecimal s = v.stripTrailingZeros();
+        return s.scale() < 0 ? s.setScale(0) : s;
     }
 
     /** Rounded half up to a whole number when the rules say so; otherwise the whole part (69.5 stays in the 60–69 band). Kept within 0–100. */

@@ -51,6 +51,11 @@ public final class Labels {
         return n + " " + (n == 1 ? one : many);
     }
 
+    /** "With the HOD" → "with the HOD" (keeps HOD, ODeL). */
+    public static String lowerFirst(String s) {
+        return s == null || s.isEmpty() ? s : Character.toLowerCase(s.charAt(0)) + s.substring(1);
+    }
+
     public static String semesterOrdinal(int n) {
         return n == 1 ? "1st" : n == 2 ? "2nd" : n == 3 ? "3rd" : n + "th";
     }

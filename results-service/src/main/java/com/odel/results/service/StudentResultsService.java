@@ -145,7 +145,7 @@ public class StudentResultsService {
             boolean inc = ResultMath.INCOMPLETE_GRADE.equals(r.getGrade());
             Optional<ChangeRequest> ch = changes.appliedFor(st.id()).stream().filter(c -> c.getSheetId().equals(l.sheet().getId())).reduce((a, b) -> b);
             BigDecimal exam = r.getExam() == null ? null : ResultMath.scaleExam(r.getExam(), r.getExamMax(), l.examWeight());
-            return new CourseLine(l.sheet().getCourseCode(), l.sheet().getCourseTitle(), l.sheet().getUnits(), r.getCa() == null ? null : r.getCa().stripTrailingZeros(),
+            return new CourseLine(l.sheet().getCourseCode(), l.sheet().getCourseTitle(), l.sheet().getUnits(), r.getCa() == null ? null : ResultMath.plain(r.getCa()),
                     exam, r.getTotal(), r.getGrade(), r.getPoint(), r.getPoint() != null && r.getPoint() == 0, inc ? "INCOMPLETE" : "GRADED",
                     inc ? "Not counted in your GPA yet" : null, ch.map(c -> new Amended(c.getDirectorAt(), "Corrected " + Labels.shortDay(c.getDirectorAt()))).orElse(null));
         }).toList();

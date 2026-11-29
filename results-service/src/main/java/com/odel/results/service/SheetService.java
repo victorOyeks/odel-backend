@@ -651,7 +651,7 @@ public class SheetService {
 
     public RowView rowView(SheetRow r, Rules rules) {
         ResultMath.Graded gr = ResultMath.grade(rules, r.getCa(), r.getExam(), r.getExamMax(), r.getExamStatus(), r.getDecision());
-        return new RowView(r.getStudentId(), r.getMatricNumber(), r.getFullName(), r.getCentreName(), null, r.getCa() == null ? null : r.getCa().stripTrailingZeros(),
+        return new RowView(r.getStudentId(), r.getMatricNumber(), r.getFullName(), r.getCentreName(), null, r.getCa() == null ? null : ResultMath.plain(r.getCa()),
                 rules.caWeight(), gr.exam(), rules.examWeight(), r.getExamSource(), r.getExamStatus(), r.getTotal(), r.getGrade(), r.getPoint(),
                 r.getDecision(), gr.missing(), gr.flag(), r.isChanged());
     }

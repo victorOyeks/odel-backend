@@ -171,7 +171,7 @@ public class ApprovalService {
         for (Sheet s : here) advance(s, kind, null, actor);
         String next = index + 1 < steps.size() ? steps.get(index + 1) : null;
         return new BulkApproved(here.size(), notYet, next, Labels.plural(here.size(), "course sheet", "course sheets") + " approved · "
-                + (next == null ? "ready to publish" : Chain.with(next).toLowerCase(Locale.UK)));
+                + (next == null ? "ready to publish" : Labels.lowerFirst(Chain.with(next))));
     }
 
     /** Within the caller's departments (HOD) or faculties (dean); the director sees everything. */
@@ -249,7 +249,7 @@ public class ApprovalService {
 
     private String currentStep(Sheet s) {
         if (s.getStatus() != Sheet.Status.SUBMITTED) {
-            throw new ApiException(HttpStatus.CONFLICT, "not_waiting", s.getCourseCode() + " is not waiting for an approval (" + sheetService.statusLabel(s, settings.steps()).toLowerCase(Locale.UK) + ").");
+            throw new ApiException(HttpStatus.CONFLICT, "not_waiting", s.getCourseCode() + " is not waiting for an approval (" + Labels.lowerFirst(sheetService.statusLabel(s, settings.steps())) + ").");
         }
         List<String> steps = settings.steps();
         return steps.get(Math.min(s.getStep(), steps.size() - 1));
@@ -259,7 +259,7 @@ public class ApprovalService {
         if ("SENATE".equals(kind) && (cu.activeRole() == Role.REGISTRY || cu.activeRole() == Role.ODEL_ADMIN)) throw useSenate();
         if (!access.actsAt(cu, kind, s)) {
             String mine = AccessService.stepOf(cu.activeRole());
-            throw new ApiException(HttpStatus.FORBIDDEN, "not_your_step", s.getCourseCode() + " is " + Chain.with(kind).toLowerCase(Locale.UK) + "."
+            throw new ApiException(HttpStatus.FORBIDDEN, "not_your_step", s.getCourseCode() + " is " + Labels.lowerFirst(Chain.with(kind)) + "."
                     + (mine == null ? " You can view it but not approve it." : " You can act on it when it reaches " + Chain.who(mine) + "."));
         }
     }
