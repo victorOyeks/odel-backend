@@ -117,7 +117,7 @@ Checks (`400 invalid` with `fields`): title 1–120; note ≤ 500; date not in t
 - `GOOGLE_MEET` and the host lecturer has not connected Google → `409 google_not_connected` "Connect your Google account to create Meet
   links, or paste a meeting link instead." (LC-02b); expired → `409 google_reconnect`.
 - Clash with her own classes, the course's other classes, or busy events in her Google Calendar → `409 clash` with
-  `extra.clashes` and `extra.suggestion` as in preview, message "Thu 11 Feb · 6:00 pm clashes with your CSC 305 class. Pick another
+  `clashes` and `suggestion` (top-level fields of the error body) as in preview, message "Thu 11 Feb · 6:00 pm clashes with your CSC 305 class. Pick another
   time, or schedule anyway." (LC-02c). `allowClash:true` schedules anyway.
 
 `201`:
@@ -206,7 +206,7 @@ No meeting link is ever in a student list or detail: only `join` gives it, insid
 ### `GET /live/me/classes/{id}` (C-02, C-03, E-17, E-18, E-19, E-20) → StudentClass.
 
 ### `POST /live/me/classes/{id}/join` (C-03, C-04) → `{"url","joinAs":"Adeola Okafor 24/0153","advice","fallback":"If Meet does not open, copy the link into Chrome, or install the Google Meet app."}`
-Before the window `409 not_open_yet` "Join opens at 5:50 pm, 10 minutes before the class." (with `extra.opensAt`); after the end
+Before the window `409 not_open_yet` "Join opens at 5:50 pm, 10 minutes before the class." (with `opensAt` in the error body); after the end
 `409 class_ended` "This class ended at 7:00 pm. The recording will be on the course page within a day." (E-19); cancelled
 `409 cancelled`; the link failed `409 no_link` "Dr Bello's meeting link is not ready yet. Try again in a few minutes."
 
@@ -226,12 +226,16 @@ A published recording opens the content-service player (`/content/me/items/{item
 | Scheduled (if `notifyStudents`) | `live.class_new` | email, bell, push |
 | 24 hours before | `live.reminder_day` | email, bell, push |
 | 30 minutes before | `live.reminder_soon` | bell, push, email |
-| Moved / edited with notify | `live.class_moved` | email, bell, push (at once) |
+| Moved | `live.class_moved` | email, bell, push (at once) |
+| Title or note edited with `notifyStudents` | `live.class_updated` | bell, push |
 | Cancelled | `live.class_cancelled` | email, bell, push (at once) |
 | Back on | `live.class_restored` | email, bell, push |
 | Recording published | `live.recording_ready` | bell, push, email |
 | Lecturer: Google expired | `live.google_reconnect` | email, bell |
-| Lecturer: Meet link failed / no recording after 24 h | `live.link_failed`, `live.recording_missing` | bell, email |
+| Lecturer: no recording after 24 h, or the copy failed 3 times | `live.recording_missing` | bell, email |
+
+A failed Meet link is answered on the spot (LC-03b), so it has no message. Links in messages open the web app: students
+`/live-classes/{classId}`, staff `/staff/live-classes/{classId}` (the web routes these to C-02 and LC-03).
 
 A job every minute sends what is due: the 24-hour reminder from 24 h before until 30 min before (skipped when the class was scheduled
 or moved less than 24 h ahead: the new-class or moved message stands in), the 30-minute one from 30 min before until the start.
@@ -248,7 +252,7 @@ end of their matric number; exactly one → matched. No number, a number nobody 
 (the lecturer's own name is set aside as host). Two names matched to one student add up. Personal Gmail gives no participant report:
 after 24 hours the status is `NOT_AVAILABLE` "Meet gave no attendance for this class. Upload the participant list from Meet, Teams or Zoom."
 
-### `GET /live/classes/{id}/attendance?status=ALL|PRESENT|ABSENT|CHANGED&centreId=&q=` (LC-06)
+### `GET /live/classes/{id}/attendance?status=ALL|PRESENT|ABSENT|CHANGED|LATE&centreId=&q=` (LC-06)
 ```json
 {"status":"READY","source":"MEET","rule":"Present = 30 minutes or more, a rule set by the ODeL office.",
  "counts":{"all":168,"present":142,"absent":26,"namesToCheck":2,"late":3,"changed":1},
@@ -325,8 +329,8 @@ or Meet when nothing was found). Not a video of this course and semester → `40
 | `GET /dev/live/google/consent?state=` · `POST` (form `state`, `email`, `decision=allow|deny`) | Google's consent page stand-in; goes on to the real callback |
 | `POST /dev/live/google/expire` `{"email"}` | the fake refuses that account's refresh token (Testing-mode 7-day expiry) |
 | `PUT /dev/live/fake` `{"failLinks":1,"recordingAfterMinutes":5,"busy":[{"email","start","end","title"}]}` | next N links fail; when recordings appear after a class ends (`-1` never); busy calendar events |
-| `POST /dev/live/classes/{id}/participants` `{"participants":[{"name":"Adeola Okafor 24/0153","minutes":45,"joinOffsetMinutes":2}]}` | the Meet participant report the fake answers for that class |
-| `POST /dev/live/classes/{id}/recording` `{"afterMinutes":0}` or `{"never":true}` | when the fake recording appears |
+| `POST /dev/live/classes/{id}/participants` (on the university's host) `{"participants":[{"name":"Adeola Okafor 24/0153","minutes":45,"joinOffsetMinutes":2}]}` | the Meet participant report the fake answers for that class |
+| `POST /dev/live/classes/{id}/recording` `{"afterMinutes":0}` or `{"never":true}` (on the university's host) | when the fake recording appears |
 | `GET /dev/live/clock` · `PUT` `{"at":"…"}` or `{"advanceMinutes":1440}` · `DELETE` | live-service's own clock (reminders, Join window, jobs); other services keep real time |
 | `POST /dev/live/jobs/run` | runs reminders, attendance and recordings now (the copy too) |
 | `GET /dev/live/meet/{code}` | the fake meeting room page the fake links open |

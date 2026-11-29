@@ -51,7 +51,8 @@ public class FakeMeetingProvider implements MeetingProvider {
         if (code == null || !code.startsWith("fake:")) throw new ProviderException("Not a code from the fake consent page");
         String email = code.substring(5).trim().toLowerCase(Locale.ROOT);
         expired.remove(email);
-        return new Tokens("fake-refresh:" + email + ":" + UUID.randomUUID(), "fake-access:" + email, clock.now().plusSeconds(3600), email, SCOPES);
+        // Fake access tokens are already stale, so every call refreshes and an expired account is noticed at once.
+        return new Tokens("fake-refresh:" + email + ":" + UUID.randomUUID(), "fake-access:" + email, Instant.now(), email, SCOPES);
     }
 
     static String emailOf(String token) {
@@ -63,7 +64,7 @@ public class FakeMeetingProvider implements MeetingProvider {
     public AccessToken refresh(String refreshToken) {
         String email = emailOf(refreshToken);
         if (expired.contains(email)) throw new ReconnectNeeded("The fake Google account " + email + " needs to reconnect");
-        return new AccessToken("fake-access:" + email, clock.now().plusSeconds(3600));
+        return new AccessToken("fake-access:" + email, Instant.now());
     }
 
     @Override public void revoke(String refreshToken) { }
