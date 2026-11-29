@@ -55,7 +55,7 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
         String type = request.getContentType();
         return uri.contains("/actuator") || uri.contains("/swagger") || uri.contains("/v3/api-docs") || uri.contains("/webjars")
                 || uri.contains("/webhooks/") || uri.contains("/integrations") || uri.contains("/pos-config")
-                || (type != null && type.startsWith("multipart/"));
+                || (type != null && (type.startsWith("multipart/") || type.startsWith("application/octet-stream")));
     }
 
     @Override

@@ -75,6 +75,18 @@ public class FakeVideoGateway implements VideoGateway {
     }
 
     @Override
+    public long upload(String videoId, java.io.InputStream in, long length) {
+        long n;
+        try {
+            n = in.transferTo(java.io.OutputStream.nullOutputStream());
+        } catch (java.io.IOException e) {
+            throw new VideoHostException("The fake host could not read the upload: " + e.getMessage());
+        }
+        if (!uploaded(videoId)) throw new VideoHostException("The fake host does not know video " + videoId);
+        return n;
+    }
+
+    @Override
     public VideoInfo get(String videoId) {
         Fake f = videos.get(videoId);
         if (f == null || f.deleted) return null;

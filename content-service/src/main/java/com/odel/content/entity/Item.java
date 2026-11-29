@@ -67,6 +67,8 @@ public class Item {
     private Instant uploadedAt;
     private Instant readyAt;
     private Instant lastCheckedAt;
+    /** Where a recording came from ("live:<classId>", B4); null for uploads. */
+    private String sourceRef;
 
     /** Ready for students (a file kept as uploaded counts). */
     public boolean usable() {

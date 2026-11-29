@@ -68,6 +68,31 @@ public class BunnyVideoGateway implements VideoGateway {
         return new UploadTicket("TUS", cfg.apiBase() + "/tusupload", headers, meta, expires);
     }
 
+    /** Bunny's plain upload: PUT /library/{id}/videos/{videoId} with the bytes as the body (streamed, never held in memory). */
+    @Override
+    public long upload(String videoId, java.io.InputStream in, long length) {
+        java.util.concurrent.atomic.AtomicLong sent = new java.util.concurrent.atomic.AtomicLong();
+        java.io.InputStream counting = new java.io.FilterInputStream(in) {
+            @Override public int read() throws java.io.IOException { int b = super.read(); if (b >= 0) sent.incrementAndGet(); return b; }
+            @Override public int read(byte[] b, int off, int len) throws java.io.IOException { int n = super.read(b, off, len); if (n > 0) sent.addAndGet(n); return n; }
+        };
+        HttpRequest.BodyPublisher body = length >= 0
+                ? HttpRequest.BodyPublishers.fromPublisher(HttpRequest.BodyPublishers.ofInputStream(() -> counting), length)
+                : HttpRequest.BodyPublishers.ofInputStream(() -> counting);
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(videos() + "/" + videoId)).header("AccessKey", cfg.apiKey())
+                    .header("Content-Type", "application/octet-stream").header("Accept", "application/json")
+                    .timeout(Duration.ofHours(3)).PUT(body).build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() / 100 != 2) throw new VideoHostException("Bunny refused the upload (" + res.statusCode() + ")");
+            return sent.get();
+        } catch (VideoHostException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new VideoHostException("Bunny could not be reached during the upload: " + e.getMessage());
+        }
+    }
+
     @Override
     public VideoInfo get(String videoId) {
         try {

@@ -21,6 +21,12 @@ public interface VideoGateway {
     /** What the browser needs to upload straight to the host. */
     UploadTicket uploadTicket(String videoId, String title, String contentType, Instant expires);
 
+    /**
+     * Server-side upload (B4 class recordings copied from Google Drive): streams the bytes into the host's video, without keeping
+     * them on disk. length &lt; 0 when unknown. Returns the bytes sent.
+     */
+    long upload(String videoId, java.io.InputStream in, long length);
+
     /** The host's own record of the video, or null when the host does not know it. */
     VideoInfo get(String videoId);
 
