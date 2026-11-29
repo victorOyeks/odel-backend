@@ -37,7 +37,7 @@ public class SecurityConfig {
         csrfRepo.setCookieCustomizer(c -> c.secure(props.session().secureCookies()).sameSite("Lax").path("/"));
 
         http
-            .csrf(c -> c.csrfTokenRepository(csrfRepo)
+            .csrf(c -> c.csrfTokenRepository(keepCookie(csrfRepo))
                     .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                     .ignoringRequestMatchers("/api/v1/auth/dev/**", "/api/v1/dev/storage/**", "/internal/**",
                             // Paystack posts webhooks without a session or CSRF token; the HMAC signature is checked instead (B2).
@@ -88,6 +88,31 @@ public class SecurityConfig {
     }
 
     /** Spring Security defers the CSRF token; touching it makes sure the XSRF-TOKEN cookie is always sent. */
+    /**
+     * The XSRF-TOKEN cookie is never deleted by Spring: its "new login" strategy (run on every signed-in request of a stateless
+     * service) saved a null token, which sent "XSRF-TOKEN=; Max-Age=0" on each call, so the next write without a fresh GET
+     * (a keepalive progress save as a student leaves the player) was refused as csrf. The token is a double-submit cookie,
+     * not tied to the session, so keeping it is safe; a new one is still issued when there is none.
+     */
+    static org.springframework.security.web.csrf.CsrfTokenRepository keepCookie(CookieCsrfTokenRepository repo) {
+        return new org.springframework.security.web.csrf.CsrfTokenRepository() {
+            @Override
+            public CsrfToken generateToken(jakarta.servlet.http.HttpServletRequest request) {
+                return repo.generateToken(request);
+            }
+
+            @Override
+            public void saveToken(CsrfToken token, jakarta.servlet.http.HttpServletRequest request, HttpServletResponse response) {
+                if (token != null) repo.saveToken(token, request, response);
+            }
+
+            @Override
+            public CsrfToken loadToken(jakarta.servlet.http.HttpServletRequest request) {
+                return repo.loadToken(request);
+            }
+        };
+    }
+
     static final class CsrfCookieFilter extends OncePerRequestFilter {
         @Override
         protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest request, HttpServletResponse response,
