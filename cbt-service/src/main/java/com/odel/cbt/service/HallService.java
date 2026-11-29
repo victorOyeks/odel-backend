@@ -275,7 +275,36 @@ public class HallService {
         out.put("state", a.getStatus() == Attempt.Status.AWAITING_SYNC ? "AWAITING_SYNC" : st.started() ? "WRITING" : "SIGNED_IN");
         out.put("clock", clock(st, c, a, now));
         out.put("serverTime", now);
+        // her answers as the server has them, so another computer (a move, a dead computer) carries on where she was
+        ResumeState r = resumeState(a, TenantContext.require());
+        out.put("lastSeq", r.lastSeq());
+        out.put("ackedThrough", r.ackedThrough());
+        out.put("nextSeq", r.nextSeq());
+        out.put("missing", r.missing());
+        out.put("answers", r.answers());
         return out;
+    }
+
+    /** The server's copy of an attempt's answers (her own answers only; read-only, so signing in again gives the same). */
+    ResumeState resumeState(Attempt a, UUID tenant) {
+        if (a.getEvents() == 0 && a.getAckedThrough() == 0) {
+            Integer any = jdbc.queryForObject("select count(*) from answer_events where attempt_id = ? and tenant_id = ?", Integer.class, a.getId(), tenant);
+            if (any == null || any == 0) return ResumeRules.of(0, List.of(), List.of());
+        }
+        List<Integer> above = jdbc.queryForList("select seq from answer_events where attempt_id = ? and tenant_id = ? and seq > ? order by seq limit 20000",
+                Integer.class, a.getId(), tenant, a.getAckedThrough());
+        List<StoredAnswer> answers = jdbc.query("select question_id, answer, seq, answered_at from answers where attempt_id = ? and tenant_id = ? and answer is not null order by seq",
+                (rs, n) -> {
+                    JsonNode v;
+                    try {
+                        v = json.readTree(rs.getString(2));
+                    } catch (Exception e) {
+                        v = null;
+                    }
+                    Timestamp t = rs.getTimestamp(4);
+                    return new StoredAnswer(rs.getString(1), v, rs.getInt(3), t == null ? null : t.toInstant());
+                }, a.getId(), tenant);
+        return ResumeRules.of(a.getAckedThrough(), above, answers);
     }
 
     String receipt() {
