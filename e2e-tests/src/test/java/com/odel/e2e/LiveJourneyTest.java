@@ -367,7 +367,7 @@ class LiveJourneyTest {
         ok(put(anon, "/api/v1/dev/live/fake", Map.of("busy", List.of(Map.of("email", belloGoogle, "start", busyStart.plus(Duration.ofDays(300)).toString(),
                 "end", busyStart.plus(Duration.ofDays(300)).plus(Duration.ofMinutes(45)).toString(), "title", "Faculty board")))), 200);
         // Bad input: the drawer's preview answers 200 with the problems (nothing red while she types); Schedule refuses with 400.
-        JsonNode half = ok(belloB.post("/api/v1/live/classes/preview", scheduleBody("Linked lists Q&A", today.minusDays(1), "18:00", 60, null, "LINK", "zoom.us/j/1")), 200);
+        JsonNode half = ok(belloB.post("/api/v1/live/classes/preview", scheduleBody("Linked lists Q&A", today.minusDays(1), "18:00", 60, null, "LINK", "teams.microsoft.com/l/meetup-join/1")), 200);
         assertThat(half.get("count").asInt()).isZero();
         assertThat(half.get("clashes")).isEmpty();
         assertThat(half.at("/problems/date").asText()).contains("passed");
