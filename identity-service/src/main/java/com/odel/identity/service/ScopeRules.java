@@ -50,8 +50,32 @@ public final class ScopeRules {
     static final Map<ScopeType, String> SCOPE_NAME = Map.of(ScopeType.FACULTY, "a faculty", ScopeType.DEPARTMENT, "a department",
             ScopeType.COURSE, "a course", ScopeType.CENTRE, "a study centre", ScopeType.UNIVERSITY, "the whole university");
 
-    /** "Lecturer for CSC 201 · Computer Science" or just "ODeL admin". */
+    /** "Lecturer for CSC 201 · Computer Science", "Lecturer for Department of Computer Science", or just "ODeL admin". */
     public static String invitationLabel(Role role, ScopeType scope, String scopeLabel) {
-        return scope == ScopeType.UNIVERSITY || scopeLabel == null ? role.label() : role.label() + " for " + scopeLabel;
+        return scope == ScopeType.UNIVERSITY || scopeLabel == null ? role.label() : role.label() + " for " + label(role, scope, scopeLabel);
+    }
+
+    /**
+     * A staff role's scope as people read it, saying what kind of place it is: "Department of Computer Science",
+     * "Faculty of Science", "CSC 201 · Computer Science", "Akure Study Centre", "Whole university". Works on the stored
+     * label (older rows hold the bare name "Computer Science"; a name that already says "Department of..." is kept).
+     * A student's role and the platform scope keep their label.
+     */
+    public static String label(Role role, ScopeType scope, String stored) {
+        if (role == Role.STUDENT || scope == null) return stored;
+        return switch (scope) {
+            case UNIVERSITY -> "Whole university";
+            case DEPARTMENT -> kind("Department of ", stored, "department", "dept", "school", "institute", "centre", "center", "unit");
+            case FACULTY -> kind("Faculty of ", stored, "faculty", "school", "college", "institute");
+            default -> stored;
+        };
+    }
+
+    private static String kind(String prefix, String name, String... already) {
+        if (name == null || name.isBlank()) return name;
+        String n = name.trim();
+        String low = n.toLowerCase(Locale.ROOT);
+        for (String a : already) if (low.equals(a) || low.startsWith(a + " ") || low.startsWith(a + ".")) return n;
+        return prefix + n;
     }
 }

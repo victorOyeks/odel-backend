@@ -107,8 +107,8 @@ public class PeopleService {
 
     static PersonView view(User u, List<RoleAssignment> rs) {
         List<RoleView> rv = rs.stream().map(r -> new RoleView(r.getId(), r.getRole().name(), r.getRole().label(), r.getScopeType().name(),
-                r.getScopeId(), r.getScopeLabel())).toList();
-        String scope = rs.stream().map(RoleAssignment::getScopeLabel).filter(Objects::nonNull).distinct().collect(Collectors.joining(" · "));
+                r.getScopeId(), ScopeRules.label(r.getRole(), r.getScopeType(), r.getScopeLabel()))).toList();
+        String scope = rv.stream().map(RoleView::scopeLabel).filter(Objects::nonNull).distinct().collect(Collectors.joining(" · "));
         return new PersonView(u.getId(), u.getFullName(), u.getEmail(), u.initials(), u.getStatus().name(), rv, scope.isEmpty() ? null : scope,
                 u.mfaEnabled(), u.getInvitedAt(), u.getAcceptedAt(), u.getLastSignInAt(), u.getSuspendedAt(), u.getSuspendedReason());
     }
@@ -122,7 +122,7 @@ public class PeopleService {
         return all.stream()
                 .filter(u -> role == null || byUser.getOrDefault(u.getId(), List.of()).stream().anyMatch(r -> r.getRole().name().equalsIgnoreCase(role)))
                 .map(u -> new StaffMember(u.getId(), u.getFullName(), u.getEmail(), u.getStatus().name(), byUser.getOrDefault(u.getId(), List.of()).stream()
-                        .map(r -> new StaffRole(r.getRole().name(), r.getScopeType().name(), r.getScopeId(), r.getScopeLabel())).toList()))
+                        .map(r -> new StaffRole(r.getRole().name(), r.getScopeType().name(), r.getScopeId(), ScopeRules.label(r.getRole(), r.getScopeType(), r.getScopeLabel()))).toList()))
                 .toList();
     }
 

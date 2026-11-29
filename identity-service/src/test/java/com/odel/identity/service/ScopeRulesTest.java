@@ -29,4 +29,19 @@ class ScopeRulesTest {
         assertThat(ScopeRules.invitationLabel(Role.LECTURER, ScopeType.COURSE, "CSC 201 · Computer Science")).isEqualTo("Lecturer for CSC 201 · Computer Science");
         assertThat(ScopeRules.invitationLabel(Role.ODEL_ADMIN, ScopeType.UNIVERSITY, "Wesley University")).isEqualTo("ODeL admin");
     }
+
+    @Test
+    void scopeLabelsSayWhatKindOfPlace() {
+        assertThat(ScopeRules.label(Role.LECTURER, ScopeType.DEPARTMENT, "Computer Science")).isEqualTo("Department of Computer Science");
+        assertThat(ScopeRules.label(Role.HOD, ScopeType.DEPARTMENT, "Department of Computer Science")).isEqualTo("Department of Computer Science");
+        assertThat(ScopeRules.label(Role.DEAN, ScopeType.FACULTY, "Science")).isEqualTo("Faculty of Science");
+        assertThat(ScopeRules.label(Role.DEAN, ScopeType.FACULTY, "Faculty of Science")).isEqualTo("Faculty of Science");
+        assertThat(ScopeRules.label(Role.DEAN, ScopeType.FACULTY, "College of Medicine")).isEqualTo("College of Medicine");
+        assertThat(ScopeRules.label(Role.LECTURER, ScopeType.COURSE, "CSC 201 · Computer Science")).isEqualTo("CSC 201 · Computer Science");
+        assertThat(ScopeRules.label(Role.CENTRE_COORDINATOR, ScopeType.CENTRE, "Akure Study Centre")).isEqualTo("Akure Study Centre");
+        assertThat(ScopeRules.label(Role.LECTURER, ScopeType.UNIVERSITY, "Wesley University")).isEqualTo("Whole university");
+        assertThat(ScopeRules.label(Role.STUDENT, ScopeType.UNIVERSITY, "BSc Computer Science · 200L")).isEqualTo("BSc Computer Science · 200L");
+        assertThat(ScopeRules.label(Role.SUPER_ADMIN, ScopeType.PLATFORM, "ODeL Platform")).isEqualTo("ODeL Platform");
+        assertThat(ScopeRules.invitationLabel(Role.HOD, ScopeType.DEPARTMENT, "Computer Science")).isEqualTo("Head of Department for Department of Computer Science");
+    }
 }

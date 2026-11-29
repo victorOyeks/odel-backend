@@ -202,7 +202,7 @@ Only fills empty places; never overwrites what is already set. No earlier sessio
 
 ### `GET /academic/staff-options?role=LECTURER&departmentId=`
 People who may be picked for a role (from identity-service), active and invited (not suspended), those scoped to `departmentId` first:
-`{"items":[{"id","fullName","email","status":"ACTIVE","scopeLabel":"Computer Science"}]}`.
+`{"items":[{"id","fullName","email","status":"ACTIVE","scopeLabel":"Department of Computer Science"}]}`.
 
 ---
 
@@ -313,7 +313,9 @@ ODEL_ADMIN, MANAGEMENT, REGISTRY, COUNSELLOR` (never platform roles or `STUDENT`
 
 `scopeId` must be a faculty/department/course/centre of this university (checked with academic-service; `400` "Choose a course from
 the catalogue."). The scope label is worked out by the server: `CSC 201 · Computer Science`, `Akure Study Centre`,
-`Department of Computer Science`, `Faculty of Science`, or the university's name.
+`Department of Computer Science`, `Faculty of Science`, or `Whole university`; a bare department or faculty name ("Computer
+Science") gets its "Department of" / "Faculty of" (a name that already says it, or "School of...", "College of...", is kept).
+The same label shows everywhere a staff role's scope does (people list, person, session roles, staff options, invitation email, audit).
 Errors: email outside the university's Google domain → `400` `fields.email` "Use an @wesleyuni.edu.ng address: staff sign in with the university's Google accounts.";
 already has an account → `409 email_taken` "f.bello@wesleyuni.edu.ng already has an account here."
 

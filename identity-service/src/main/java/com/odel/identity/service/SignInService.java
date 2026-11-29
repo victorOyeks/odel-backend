@@ -326,7 +326,7 @@ public class SignInService {
         TenantInfo tenant = tenants.get(data.tenantId);
         List<SessionView.RoleView> list = roles.findByUserIdOrderByCreatedAt(user.getId()).stream()
                 .map(r -> new SessionView.RoleView(r.getId(), r.getRole().name(), r.getRole().label(), r.getScopeType().name(),
-                        r.getScopeId(), r.getScopeLabel() != null ? r.getScopeLabel() : tenant.name()))
+                        r.getScopeId(), ScopeRules.label(r.getRole(), r.getScopeType(), r.getScopeLabel() != null ? r.getScopeLabel() : tenant.name())))
                 .toList();
         Long left = sessions.remainingSeconds(sessionKey);
         long ttl = sessions.ttl(data).toSeconds();
