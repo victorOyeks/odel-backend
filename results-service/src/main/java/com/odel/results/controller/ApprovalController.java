@@ -54,6 +54,11 @@ public class ApprovalController {
         return approvals.senate(cu.user(), semesterId);
     }
 
+    @GetMapping("/senate/waiting")
+    public SenateWaiting senateWaiting(CurrentUserArg.Holder cu, @RequestParam(required = false) UUID semesterId) {
+        return approvals.senateWaiting(cu.user(), semesterId);
+    }
+
     @PostMapping("/senate/decisions")
     public SenateDecisionView decide(CurrentUserArg.Holder cu, @RequestBody SenateIn in) {
         return approvals.decide(cu.user(), in);

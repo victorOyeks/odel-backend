@@ -334,6 +334,42 @@ public class PublishService {
         return new HoldList(holds.forSemester(sem.id()).stream().map(h -> holdView(h, roster.get(h.getStudentId()))).toList());
     }
 
+    /**
+     * RS-15g: find a student of this university to hold, by matric number or name (the people who place holds; read only). Searches the
+     * same student list a hold is checked against, so a student found here can be held. Minimal fields; at most 20.
+     */
+    @Transactional(readOnly = true)
+    public StudentHits findStudents(CurrentUser cu, String q, UUID semesterId, Integer size) {
+        AccessService.requireAny(cu, Role.ODEL_DIRECTOR, Role.ODEL_ADMIN, Role.REGISTRY);
+        String needle = q == null ? "" : q.trim();
+        if (needle.length() < 2) {
+            throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Type at least 2 letters of the name or matric number.",
+                    Map.of("q", "Type at least 2 letters of the name or matric number."));
+        }
+        int limit = size == null ? 8 : Math.max(1, Math.min(20, size));
+        SemesterItem sem = semesterId == null ? null : directory.require(semesterId);
+        List<StudentRef> found = match(directory.roster().values(), needle, limit);
+        return new StudentHits(found.stream().map(st -> new StudentHit(st.id(), st.matricNumber(), st.fullName(), st.centreName(), st.programmeCode(), st.level(),
+                sem != null && holds.active(st.id(), sem.id()).isPresent())).toList());
+    }
+
+    /**
+     * Matric number (spaces and case ignored; an exact match first) or name (every word of the search in the name, any order). Sorted by
+     * an exact matric number first, then by matric number.
+     */
+    static List<StudentRef> match(Collection<StudentRef> roster, String q, int limit) {
+        String m = SheetService.norm(q);
+        List<String> words = Arrays.stream(q.toLowerCase(Locale.ROOT).split("\\s+")).filter(w -> !w.isBlank()).toList();
+        return roster.stream().filter(st -> {
+                    String matric = SheetService.norm(st.matricNumber());
+                    String name = st.fullName() == null ? "" : st.fullName().toLowerCase(Locale.ROOT);
+                    return (!matric.isEmpty() && matric.contains(m)) || (!words.isEmpty() && words.stream().allMatch(name::contains));
+                })
+                .sorted(Comparator.<StudentRef>comparingInt(st -> SheetService.norm(st.matricNumber()).equals(m) ? 0 : 1)
+                        .thenComparing(st -> st.matricNumber() == null ? "" : st.matricNumber()))
+                .limit(limit).toList();
+    }
+
     @Transactional
     public HoldView hold(CurrentUser cu, HoldIn in) {
         AccessService.requireAny(cu, Role.ODEL_DIRECTOR, Role.ODEL_ADMIN, Role.REGISTRY);

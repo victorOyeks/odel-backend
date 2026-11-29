@@ -40,6 +40,12 @@ public class PublishController {
         return publish.holds(cu.user(), semesterId);
     }
 
+    @GetMapping("/holds/students")
+    public StudentHits findStudents(CurrentUserArg.Holder cu, @RequestParam(required = false) String q, @RequestParam(required = false) UUID semesterId,
+                                    @RequestParam(required = false) Integer size) {
+        return publish.findStudents(cu.user(), q, semesterId, size);
+    }
+
     @PostMapping("/holds")
     public ResponseEntity<HoldView> hold(CurrentUserArg.Holder cu, @RequestBody HoldIn in) {
         return ResponseEntity.status(HttpStatus.CREATED).body(publish.hold(cu.user(), in));

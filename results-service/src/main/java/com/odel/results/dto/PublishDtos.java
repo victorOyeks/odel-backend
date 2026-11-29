@@ -37,4 +37,9 @@ public final class PublishDtos {
                            String by, String status, Instant releasedAt, String releasedBy) {}
 
     public record HoldList(List<HoldView> items) {}
+
+    /** A student found to place a hold on (RS-15g): only what the dialog shows. held: her results are already held this semester. */
+    public record StudentHit(UUID id, String matricNumber, String fullName, String centre, String programme, int level, boolean held) {}
+
+    public record StudentHits(List<StudentHit> items) {}
 }

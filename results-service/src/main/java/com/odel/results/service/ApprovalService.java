@@ -96,6 +96,8 @@ public class ApprovalService {
                 if (st.passRate() != null && st.passRate() < 50) flags.add("Pass rate " + st.passRate() + "%");
                 long inc = rowsBySheet.getOrDefault(s.getId(), List.of()).stream().filter(r -> ResultMath.INCOMPLETE_GRADE.equals(r.getGrade())).count();
                 if (inc > 0) flags.add(Labels.plural(inc, "incomplete", "incomplete"));
+                long fixed = rowsBySheet.getOrDefault(s.getId(), List.of()).stream().filter(SheetService::changedSinceReturn).count();
+                if (fixed > 0) flags.add("Changed since the return: " + Labels.plural(fixed, "student", "students"));
                 Instant since = s.getUpdatedAt();
                 return new InboxSheet(s.getId(), SheetService.course(s), peers.name(s.getLecturerId()), st.students(), st.passRate(), since,
                         Labels.waiting(since, now), flags);
@@ -108,11 +110,11 @@ public class ApprovalService {
             int students = (int) rowsBySheet.entrySet().stream().filter(x -> e.getValue().stream().anyMatch(s -> s.getId().equals(x.getKey())))
                     .flatMap(x -> x.getValue().stream()).map(SheetRow::getStudentId).distinct().count();
             int waiting = scope.size() - in;
-            groups.add(new Group(e.getKey(), label, d == null ? null : new Named(d.id(), d.name()), f == null ? null : new Named(f.id(), f.name()), list, in,
-                    scope.size(), students, in + " of " + scope.size() + " courses in" + (waiting > 0 ? " · " + waiting + " waiting" : "")));
+            groups.add(new Group(e.getKey(), label, d == null ? null : new Named(d.id(), d.name()), f == null ? null : new Named(f.id(), f.name()),
+                    sem.id(), Directory.label(sem), list, in, scope.size(), students, in + " of " + scope.size() + " courses in" + (waiting > 0 ? " · " + waiting + " waiting" : "")));
         }
         List<ChangeView> waitingChanges = changeService.waitingFor(cu);
-        return new Inbox(kind, Chain.label(kind), groups, waitingChanges, new Counts(mine.size(), waitingChanges.size()));
+        return new Inbox(new SemesterRef(sem.id(), Directory.label(sem)), kind, Chain.label(kind), groups, waitingChanges, new Counts(mine.size(), waitingChanges.size()));
     }
 
     static String groupKey(String kind, Sheet s) {
@@ -228,6 +230,7 @@ public class ApprovalService {
 
     /** Back to the lecturer: editable again with the rules in force; when resubmitted it starts from the first step. */
     void sendBack(Sheet s, String kind, String comment, AuditService.Actor actor, String action) {
+        sheetService.markReturned(s); // the rows as they are now: what she changes since shows old → new (RS-06b)
         s.setStatus(Sheet.Status.RETURNED);
         s.setStep(0);
         s.setRules(null);
@@ -298,6 +301,61 @@ public class ApprovalService {
         List<SenateDecisionView> ds = decisions.forSemester(sem.id()).stream().map(d -> new SenateDecisionView(d.getId(), d.getDecision(), d.getMinuteRef(),
                 d.getMeetingOn(), d.getComment(), d.getRecordedByName(), d.getAt(), d.getSheets())).toList();
         return new SenateView(new Waiting(waiting.size(), students, fc), ds, changeService.toNote(sem.id()));
+    }
+
+    /**
+     * RS-17a: the sheets waiting for Senate, by faculty and department, with counts (what the Registry takes to the meeting and records
+     * the decision on). Registry, ODeL admin, director, management.
+     */
+    @Transactional(readOnly = true)
+    public SenateWaiting senateWaiting(CurrentUser cu, UUID semesterId) {
+        access.requireStaff(cu);
+        if (!AccessService.SEE_ALL.contains(cu.activeRole())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "forbidden", "Senate's list is for the Registry, the ODeL office and management. Your sheets are in your approvals inbox.");
+        }
+        SemesterItem sem = directory.require(semesterId);
+        List<Sheet> waiting = waitingForSenate(sem.id());
+        GradingInForce g = directory.grading(sem.sessionId());
+        Map<UUID, List<SheetRow>> rowsBySheet = rows.forSheets(waiting.stream().map(Sheet::getId).toList()).stream().collect(Collectors.groupingBy(SheetRow::getSheetId));
+        return senateWaiting(new SemesterRef(sem.id(), Directory.label(sem)), waiting, rowsBySheet, Directory.departments(g), Directory.faculties(g),
+                id -> peers.name(id), clock.instant());
+    }
+
+    /** Groups the waiting sheets: faculties by name, departments by name, courses by code; a sheet with no faculty or department is grouped as such. */
+    static SenateWaiting senateWaiting(SemesterRef semester, List<Sheet> waiting, Map<UUID, List<SheetRow>> rowsBySheet, Map<UUID, DepartmentRef> depts,
+                                       Map<UUID, FacultyRef> facs, java.util.function.Function<UUID, String> names, Instant now) {
+        Map<Optional<UUID>, Map<Optional<UUID>, List<Sheet>>> tree = waiting.stream().collect(Collectors.groupingBy(s -> Optional.ofNullable(s.getFacultyId()),
+                Collectors.groupingBy(s -> Optional.ofNullable(s.getDepartmentId()))));
+        List<WaitingFaculty> out = new ArrayList<>();
+        for (Map.Entry<Optional<UUID>, Map<Optional<UUID>, List<Sheet>>> fe : tree.entrySet()) {
+            List<WaitingDepartment> ds = new ArrayList<>();
+            for (Map.Entry<Optional<UUID>, List<Sheet>> de : fe.getValue().entrySet()) {
+                List<Sheet> list = de.getValue().stream().sorted(Comparator.comparing(Sheet::getCourseCode)).toList();
+                List<InboxSheet> items = list.stream().map(s -> {
+                    Stats st = SheetService.stats(rowsBySheet.getOrDefault(s.getId(), List.of()));
+                    List<String> flags = new ArrayList<>();
+                    if (st.passRate() != null && st.passRate() < 50) flags.add("Pass rate " + st.passRate() + "%");
+                    return new InboxSheet(s.getId(), SheetService.course(s), names.apply(s.getLecturerId()), st.students(), st.passRate(), s.getUpdatedAt(),
+                            s.getUpdatedAt() == null ? null : Labels.waiting(s.getUpdatedAt(), now), flags);
+                }).toList();
+                String name = de.getKey().map(depts::get).map(DepartmentRef::name).orElse("Courses with no department");
+                ds.add(new WaitingDepartment(de.getKey().orElse(null), name, list.size(), students(list, rowsBySheet), items));
+            }
+            ds.sort(Comparator.comparing(WaitingDepartment::name));
+            List<Sheet> all = fe.getValue().values().stream().flatMap(List::stream).toList();
+            String name = fe.getKey().map(facs::get).map(FacultyRef::name).orElse("Courses with no faculty");
+            out.add(new WaitingFaculty(fe.getKey().orElse(null), name, all.size(), students(all, rowsBySheet), ds));
+        }
+        out.sort(Comparator.comparing(WaitingFaculty::name));
+        int students = students(waiting, rowsBySheet);
+        String summary = waiting.isEmpty() ? "Nothing waiting for Senate"
+                : Labels.plural(waiting.size(), "course sheet", "course sheets") + " · " + Labels.plural(students, "student", "students") + " · "
+                + Labels.plural(out.size(), "faculty", "faculties");
+        return new SenateWaiting(semester, waiting.size(), students, summary, out);
+    }
+
+    private static int students(List<Sheet> list, Map<UUID, List<SheetRow>> rowsBySheet) {
+        return (int) list.stream().flatMap(s -> rowsBySheet.getOrDefault(s.getId(), List.of()).stream()).map(SheetRow::getStudentId).distinct().count();
     }
 
     private List<Sheet> waitingForSenate(UUID semesterId) {
