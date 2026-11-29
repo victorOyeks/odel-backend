@@ -17,6 +17,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `live-service` | 9309 | Live classes: the lecturer's Google connection, classes scheduled once or weekly with a Google Meet link (or a pasted Teams/Zoom/other link) behind a `MeetingProvider` with a fake for local work, clash check, reminders 24 h and 30 min before, Join from 10 minutes before, move/cancel told at once, attendance from Meet's participant report or the meeting's participant CSV matched by the matric number in the name, Meet recordings copied from Drive to Bunny into the course week (schema `live`) |
 | `exam-service` | 9310 | Exams: a question bank per course (topics, difficulty, single / several answers / true-false / theory with a marking guide, review, CSV or Excel import with a row report, the lock before the exam), exams per course and semester (CBT draw rules by topic and difficulty, a different paper per student drawn from a frozen snapshot, preview, publish; paper exams with a sealed question paper), objective answers marked on submission, theory marked anonymously by the lecturer, paper scores uploaded or typed with a row report, results per student for B6; papers and submissions for cbt-service (schema `exam`) |
 | `cbt-service` | 9311 | CBT and the exam timetable: slots by centre, room and time within working computers (centres with "Runs CBT"), carry-over clash check and special slots, eligibility (registered and fee paid), seats and exam slips with a slip code (kept only as a keyed hash), the exam hall (sign-in at the seat by matric number and slip code, the paper cached in the browser, answers synced by sequence number so nothing is lost or counted twice, the server's clock), the exam-day console for invigilators and coordinators, absentees and make-ups; hands finished attempts to exam-service for marking (schema `cbt`) |
+| `results-service` | 9312 | Results: a score sheet per course and semester (exam scores from exam-service, coursework typed or uploaded until B8), missing scores flagged never zero, totals, grades, GPA and CGPA from each programme's grading rules (read from academic-service, frozen on submission), the approval chain (HOD → faculty board → ODeL director → Senate, configurable; a return always goes to the lecturer), changes after submission (HOD, then the director's sign-off, then Senate notes it), publishing now or scheduled with holds for a conduct case or the university's request (never fees), statements with a verification code, carry-overs to registration, the university portal behind a `PortalGateway` (fake or CSV) with a log per record and retry, the student's results, CGPA history and progress (schema `results`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
 
@@ -97,6 +98,12 @@ Exams have no outside provider. cbt-service fetches each candidate's paper and h
 dev profile the same calls are open at `/api/v1/dev/exam/{papers,submissions,absences}` (the journey and load tests use them), and
 `POST /api/v1/dev/exam/jobs/run` runs the "scripts ready" job now.
 
+Results (B6) read exam scores from exam-service (`ODEL_EXAM_URL`, :9310) and class lists from registration-service; the grading rules stay in
+academic-service (`GET /internal/academic/grading`). The university portal is the fake locally and on dev (`ODEL_RESULTS_PORTAL_MODE=fake`: it rejects
+a matric number not in the `AA/AAA/00/0000` format, and the courses `PUT /api/v1/dev/results/portal {"unknownCourses":[…]}` names, so a retry
+can be shown) or `csv` (no push: a portal file per batch). `POST /api/v1/dev/results/jobs/run {"now":"…"}` runs scheduled publishing (as if at that
+time) and the portal retry now. Anyone checks a statement at `GET /api/v1/public/results/verify/{code}` on the university's host.
+
 Offline Maven (this machine cannot reach Maven Central): `.mvn/maven.config` lets Maven use what is in `~/.m2`; add `-o`.
 
 ## Tests
@@ -120,7 +127,11 @@ endpoints: Kayode Ojo imports 120 CSC 201 questions and fixes 2 rows, reviews Dr
 (answer 2) for 90 minutes, sees too few questions, previews two different papers and publishes; each candidate's paper is drawn once and
 Adeola's equals the preview's sample 1; submissions are marked at once, replays and a late batch are idempotent; Dr Bello marks the theory
 without names and completes marking; GST 201 is a paper exam, sealed until its print time, and Dr Grace Ige uploads an Excel score sheet,
-fixes a score above 70 and decides a missing student).
+fixes a score above 70 and decides a missing student)) and `ResultsJourneyTest` (B6: CSC 201's sheet from B5 paper-exam scores and uploaded coursework, a missing exam
+score marked absent, submit and lock, the HOD's return and the resubmission, returns by the dean, the director and Senate, holds (a fee hold refused),
+publishing scheduled, cancelled and run by the job, Adeola's GPA 3.28 / CGPA 3.50 with STA 201 carried over into registration, the statement and its
+public check, probation, a diploma student who qualifies to graduate, the portal rejecting a course and a matric number until fixed, a declined change
+and the CSC 203 change to GPA 3.44 / CGPA 3.56 noted by Senate, the audit trail, new weights refused once scores exist).
 
 Load test for exam-service (papers and submissions under 500 candidates with 30% offline bursts, no build step):
 `java scripts/load/ExamLoad.java --gateway http://localhost:9300 --host <university host> --exam <published CBT exam id> --candidates 500 --offline 0.3`
@@ -141,7 +152,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, live, exam, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |

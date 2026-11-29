@@ -17,7 +17,8 @@ fake on dev, email + bell + push only, no fee holds).
 
 Same conventions as `docs/api-b0.md`: paths start with `/api/v1`, `X-Odel-Host` on every call, CSRF header on every non-GET, errors
 `{"error","message","fields"}`, lists `{"items",…}`, dates `YYYY-MM-DD` in **Africa/Lagos**, instants ISO-8601 UTC with a label next to
-every instant people see ("Mon 28 Jun · 8:00 am"). Ids from another university → `404`.
+every instant people see ("Mon 28 Jun · 8:00 am"). Ids from another university → `404`. As everywhere on the platform, fields that
+are null are left out of responses (shown below as `|null`).
 
 ## Service and routes
 
@@ -64,7 +65,7 @@ every instant people see ("Mon 28 Jun · 8:00 am"). Ids from another university 
 - **Hold**: a student's results for a semester kept back at publishing. Reasons `CONDUCT` (a conduct case) or `UNIVERSITY` (the
   university's request). **Never for fees** (`400 no_fee_holds`).
 - **Publication**: one semester's approved sheets released to students, now or at a set time. Each released student gets a
-  **statement** with a **verification code** (`WUR-7K2M-X9QP`); a later change issues an amended statement with a new code, the old one
+  **statement** with a **verification code** (`ODR-7K2M-X9QP`: 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`); a later change issues an amended statement with a new code, the old one
   then verifies as "replaced".
 
 ## Who may call
@@ -152,7 +153,7 @@ force for each programme are frozen on the sheet at this moment. The first step'
  "groups":[{"key":"DEPARTMENT:<id>","label":"Department of Computer Science","department":{"id","name"},"faculty":{"id","name"},
             "sheets":[{"id","course":{…},"lecturer":"Dr Funmi Bello","students":168,"passRate":92,"waitingSince","waitingLabel":"2 days",
                        "flags":["Pass rate 61%"]}],
-            "coursesIn":13,"coursesTotal":14,"students":212,"probation":7,"label":"13 of 14 courses in · 1 waiting"}],
+            "coursesIn":13,"coursesTotal":14,"students":212,"summary":"13 of 14 courses in · 1 waiting"}],
  "changes":[<change request waiting for this caller>],
  "counts":{"sheets":3,"changes":1}}
 ```
@@ -192,7 +193,8 @@ step. → the sheet / `{"returned":3,"message":"Returned to 3 lecturers"}`. The 
   director, admin, registry, management. `GET /results/broadsheet.csv?…` the same as a file; `GET /results/graduation.csv?semesterId=&departmentId=`
   (RS-09c "Export graduation list").
 - `GET /results/summary?semesterId=&facultyId=` (RS-12 departments of a faculty; without `facultyId`, RS-13 faculties) →
-  `{"rows":[{"id","name","sheets":14,"approvedHere":14,"students":212,"passRate":88,"probation":7,"status":"WITH_FACULTY_BOARD","statusLabel"}],"totals":{…}}`.
+  `{"semester":{…},"groupBy":"FACULTY|DEPARTMENT","rows":[{"id","name","sheets":14,"approvedHere":14,"students":212,"passRate":88,"probation":7,
+  "status":"SUBMITTED:FACULTY_BOARD","statusLabel":"With the faculty board"}],"totals":{…}}` (status = the least advanced sheet of the row; `approvedHere` = sheets past the caller's step).
 
 ---
 
@@ -309,7 +311,7 @@ Before publication: `NOT_YET` with "Your results are being approved. We will tel
 {"semester":{…},"courses":[{"code":"CSC 201","title","units":3,"ca":24,"exam":48,"total":72,"grade":"A","point":5,"carryOver":false,
                              "status":"GRADED|INCOMPLETE","note":null|"Not counted in your GPA yet","amended":null|{"at","label":"Corrected 1 Jul"}}],
  "units":18,"points":59,"gpa":3.28,"cgpa":3.50,"gpaNote":null|"1 course pending","standing":"GOOD","carryOvers":["STA 201"],
- "statement":{"code":"WUR-7K2M-X9QP","version":1,"amended":false,"url":"/api/v1/results/me/semesters/{id}/statement.pdf"},
+ "statement":{"code":"ODR-7K2M-X9QP","version":1,"amended":false,"url":"/api/v1/results/me/semesters/{id}/statement.pdf"},
  "changes":[{"courseCode","old":{"grade":"C","total":55},"new":{"grade":"B","total":63},"reason","steps":[{"label":"Lecturer · Dr Musa Lawal · asked 1 Jul"},…],"at"}]}
 ```
 A semester that is not published (or held) → `404 not_published` "Results for this semester are not out yet." / `403 held`.
@@ -318,7 +320,7 @@ A semester that is not published (or held) → `404 not_published` "Results for 
 "carryOvers":[{"code":"STA 201","title","units":3,"from":"2026/2027 · 1st semester"}],"graduation":{"status":"NOT_YET|ELIGIBLE|NOT_ELIGIBLE","class":null,"reasons":[],"message"}}`.
 ### `GET /results/me/semesters/{semesterId}/statement.pdf` (G-02b, G-02e) — A4, university header, her details, courses with CA, exam,
 total, grade and point, GPA, CGPA, standing, "Amended 1 Jul 2027; replaces the statement of 28 Jun" when amended, and the verification
-code with the check address.
+code with the check address (`<portal>/verify-results`: the web page asks for the code and calls the public check below).
 ### `GET /public/results/verify/{code}` (no session) → `{"valid":true,"current":true|false,"student":{"fullName","matricNumber"},"university",
 "semester":"2026/2027 · 1st semester","gpa":3.28,"cgpa":3.50,"issuedAt","message":"This statement is genuine."|"This statement was replaced by an amended one on 1 Jul 2027."}`;
 unknown → `404 not_found` "We could not find a statement with this code. Check the code on the statement."
@@ -336,7 +338,7 @@ unknown → `404 not_found` "We could not find a statement with this code. Check
 
 ### academic-service provides (new)
 - `GET /internal/academic/grading?sessionId=` → the rules in force for the session (the newest version whose effective session starts on
-  or before it): `{"session":{"id","name"},"default":{"version","caWeight","examWeight","passMark","scale","roundTotals","bands","standing"},
+  or before it): `{"session":{"id","name"},"defaultRules":{"version","caWeight","examWeight","passMark","scale","roundTotals","bands","standing"},
   "programmes":[{"id","code","name","departmentId","facultyId","levels":[100,200,300,400],"finalLevel":400,"minUnitsToGraduate":150|null,"ownRules":false,"rules":{…}}],
   "departments":[{"id","name","code","facultyId"}],"faculties":[{"id","name","code"}],"courses":[{"id","code","departmentId","programmeIds":[…]}]}`.
   A course belongs to the department of the first programme it is compulsory for (else the first programme it is offered to).
@@ -371,7 +373,8 @@ unknown → `404 not_found` "We could not find a statement with this code. Check
 `RESULTS_CA_TYPED`, `RESULTS_EXAM_TYPED`, `RESULTS_DECISION`, `RESULTS_CA_UPLOADED`, `RESULTS_SUBMITTED`, `RESULTS_RESUBMITTED`, `RESULTS_APPROVED`,
 `RESULTS_RETURNED`, `RESULTS_SENATE_APPROVED`, `RESULTS_SENATE_NOT_APPROVED`, `RESULTS_PUBLISHED`, `RESULTS_PUBLISH_SCHEDULED`, `RESULTS_PUBLISH_CANCELLED`,
 `RESULTS_HELD`, `RESULTS_RELEASED`, `RESULTS_CHANGE_REQUESTED`, `RESULTS_CHANGE_HOD_APPROVED`, `RESULTS_CHANGE_APPLIED`, `RESULTS_CHANGE_DECLINED`,
-`RESULTS_CHANGES_NOTED`, `RESULTS_SYNC_RETRIED`, `RESULTS_SETTINGS_CHANGED`, `RESULTS_HISTORY_IMPORTED`. Each carries `courseId`/`semesterId` in its new value
+`RESULTS_CHANGES_NOTED`, `RESULTS_SYNC_RETRIED`, `RESULTS_SETTINGS_CHANGED`, `RESULTS_HISTORY_IMPORTED`, `RESULTS_CA_FROM_COURSEWORK` (B8's hook);
+registration-service writes `CARRY_OVERS_FROM_RESULTS`. Each carries `courseId`/`semesterId` in its new value
 so the trail can be filtered.
 
 ## Environment
