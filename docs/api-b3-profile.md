@@ -206,7 +206,9 @@ Sent → `student.request_received` email + bell to her; a bell `staff.profile_r
 ```
 `kind` `PHOTO` has `field:null`, `currentValue:null`, `requestedValue:null`. Statuses: `PENDING`, `APPROVED`, `DECLINED`, `WITHDRAWN`.
 
-### `GET /student-profile/requests` → `{"items":[request…]}` (newest first) · `GET /student-profile/requests/{id}`
+### `GET /student-profile/requests?status=PENDING|DONE|ALL&page=0&size=10` → `{"items":[request…],"page","size","total","counts":{"all","pending","done"}}` (newest first)
+With no `size`, every request (the original form). `status`: `PENDING` waiting, `DONE` approved, not approved or withdrawn, else all; `size` at most 100.
+My profile shows the waiting ones, then the 3 most recent done ones, then "Show all requests (n)" 10 at a time. · `GET /student-profile/requests/{id}`
 ### `GET /student-profile/requests/{id}/proof` → `{"url","expiresAt"}` (5 minutes; the photo request's file for `PHOTO`)
 ### `POST /student-profile/requests/{id}/withdraw` → the request (`WITHDRAWN`). `409 not_pending`.
 

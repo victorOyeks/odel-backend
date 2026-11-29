@@ -331,9 +331,29 @@ public class ProfileService {
 
     // ---------------------------------------------------------------- her requests
 
-    public Requests requests(CurrentUser cu) {
+    /**
+     * The student's requests, newest first. status: PENDING (waiting) or DONE (approved, not approved, withdrawn), else all. With no size,
+     * every one of them (the original form); with a size, that page (at most 100).
+     */
+    public Requests requests(CurrentUser cu, String status, int page, Integer size) {
         Student s = mine(cu);
-        return new Requests(tx.execute(t -> requests.findByStudentIdOrderBySubmittedAtDesc(s.getId())).stream().map(ProfileService::view).toList());
+        java.util.EnumSet<ProfileRequest.Status> wanted = "PENDING".equalsIgnoreCase(status) ? java.util.EnumSet.of(ProfileRequest.Status.PENDING)
+                : "DONE".equalsIgnoreCase(status) ? java.util.EnumSet.complementOf(java.util.EnumSet.of(ProfileRequest.Status.PENDING))
+                : java.util.EnumSet.allOf(ProfileRequest.Status.class);
+        if (status != null && !status.isBlank() && !"PENDING".equalsIgnoreCase(status) && !"DONE".equalsIgnoreCase(status) && !"ALL".equalsIgnoreCase(status)) {
+            throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Choose PENDING, DONE or ALL.", Map.of("status", "Choose PENDING, DONE or ALL."));
+        }
+        return tx.execute(t -> {
+            long all = requests.countByStudentId(s.getId()), pending = requests.countByStudentIdAndStatus(s.getId(), ProfileRequest.Status.PENDING);
+            int p = Math.max(page, 0);
+            int sz = size == null ? Integer.MAX_VALUE : Math.min(Math.max(size, 1), 100);
+            org.springframework.data.domain.Pageable pg = size == null ? org.springframework.data.domain.Pageable.unpaged()
+                    : org.springframework.data.domain.PageRequest.of(p, sz);
+            var found = requests.findByStudentIdAndStatusInOrderBySubmittedAtDesc(s.getId(), wanted, pg);
+            List<RequestView> items = found.stream().map(ProfileService::view).toList();
+            return new Requests(items, size == null ? 0 : p, size == null ? items.size() : sz, found.getTotalElements(),
+                    new com.odel.student.dto.ProfileDtos.RequestCounts(all, pending, all - pending));
+        });
     }
 
     public RequestView request(CurrentUser cu, UUID id) {

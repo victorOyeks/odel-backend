@@ -48,7 +48,10 @@ public final class ProfileDtos {
     public record RequestView(UUID id, String kind, String field, String fieldLabel, String currentValue, String requestedValue, String note,
                               FileView proof, String status, String statusLabel, Instant submittedAt, Decision decision) {}
 
-    public record Requests(List<RequestView> items) {}
+    /** The student's own requests, newest first. counts: waiting (PENDING) and done (approved, not approved, withdrawn). */
+    public record Requests(List<RequestView> items, int page, int size, long total, RequestCounts counts) {}
+
+    public record RequestCounts(long all, long pending, long done) {}
 
     public record ReviewItem(UUID id, String kind, String field, String fieldLabel, String currentValue, String requestedValue, String status,
                              String statusLabel, Instant submittedAt, StudentBrief student, boolean hasProof) {}

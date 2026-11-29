@@ -481,6 +481,13 @@ class ProfileJourneyTest {
                 .isEqualTo("This request was withdrawn.");
         JsonNode mine = ok(adeola.get("/api/v1/student-profile/requests"), 200).get("items");
         assertThat(mine).hasSize(3);
+        // The paged form: done requests (approved, not approved, withdrawn) a page at a time, newest first, with the counts.
+        JsonNode done = ok(adeola.get("/api/v1/student-profile/requests?status=DONE&size=2"), 200);
+        assertThat(done.get("items").size()).isLessThanOrEqualTo(2);
+        assertThat(done.at("/counts/all").asLong()).isEqualTo(3);
+        assertThat(done.at("/counts/pending").asLong() + done.at("/counts/done").asLong()).isEqualTo(3);
+        assertThat(done.get("total").asLong()).isEqualTo(done.at("/counts/done").asLong());
+        assertThat(adeola.get("/api/v1/student-profile/requests?status=NOPE").status()).isEqualTo(400);
     }
 
     @Test

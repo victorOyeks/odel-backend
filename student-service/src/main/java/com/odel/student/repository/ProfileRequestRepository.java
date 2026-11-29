@@ -18,6 +18,13 @@ public interface ProfileRequestRepository extends JpaRepository<ProfileRequest, 
 
     List<ProfileRequest> findByStudentIdAndStatus(UUID studentId, ProfileRequest.Status status);
 
+    org.springframework.data.domain.Page<ProfileRequest> findByStudentIdAndStatusInOrderBySubmittedAtDesc(UUID studentId, java.util.Collection<ProfileRequest.Status> statuses,
+                                                                                                       org.springframework.data.domain.Pageable page);
+
+    long countByStudentIdAndStatus(UUID studentId, ProfileRequest.Status status);
+
+    long countByStudentId(UUID studentId);
+
     long countByStatus(ProfileRequest.Status status);
 
     long countByStatusAndKind(ProfileRequest.Status status, ProfileRequest.Kind kind);

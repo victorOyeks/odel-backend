@@ -56,8 +56,9 @@ public class StudentProfileController {
     }
 
     @GetMapping("/requests")
-    public Requests requests(CurrentUserArg.Holder cu) {
-        return profiles.requests(cu.user());
+    public Requests requests(CurrentUserArg.Holder cu, @RequestParam(required = false) String status, @RequestParam(defaultValue = "0") int page,
+                             @RequestParam(required = false) Integer size) {
+        return profiles.requests(cu.user(), status, page, size);
     }
 
     @GetMapping("/requests/{id}")
