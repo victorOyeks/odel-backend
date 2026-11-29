@@ -1,6 +1,10 @@
 package com.odel.identity.controller.internal;
 
 import com.odel.common.tenancy.TenantContext;
+import com.odel.common.audit.AuditService;
+import com.odel.identity.dto.StaffDtos.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
 import com.odel.identity.dto.StaffDtos.StaffMember;
 import com.odel.identity.dto.StaffDtos.StaffSummary;
 import com.odel.identity.service.PeopleService;
@@ -25,6 +29,15 @@ public class StaffInternalController {
     public List<StaffMember> staff(@RequestParam(required = false) String role) {
         TenantContext.require();
         return people.staffList(role == null || role.isBlank() ? null : role);
+    }
+
+    /** academic-service: a centre's coordinator changed; each person's Centre coordinator roles follow (one per centre). */
+    @PutMapping("/centre-coordinators")
+    public ResponseEntity<Void> coordinators(@RequestBody CoordinatorSyncIn in) {
+        java.util.UUID tenant = TenantContext.require();
+        ActorIn a = in.actor();
+        people.applyCoordinators(in.items(), a == null ? new AuditService.Actor(null, tenant, "System", null) : new AuditService.Actor(a.userId(), tenant, a.name(), a.role()));
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/summary")

@@ -7,27 +7,29 @@ import com.odel.registration.dto.PeerDtos.Coordinators;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 
-/** Who coordinates each centre in the current session (academic-service Staffing), cached for 20 seconds per university. */
+/**
+ * Who coordinates each centre in the current session (academic-service Staffing). Asked once per request, never kept longer:
+ * a coordinator replaced on the Centres page loses the centre's requests on her very next click.
+ */
 @Service
 public class CoordinatorDirectory {
     private final AcademicClient academic;
-    private final ConcurrentHashMap<UUID, Cached> cache = new ConcurrentHashMap<>();
-
-    record Cached(Coordinators value, long at) {}
-
     public CoordinatorDirectory(AcademicClient academic) {
         this.academic = academic;
     }
 
+    private static final String KEY = CoordinatorDirectory.class.getName();
+
     public Coordinators all() {
         UUID t = TenantContext.require();
-        Cached c = cache.get(t);
-        if (c != null && System.currentTimeMillis() - c.at() < 20_000) return c.value();
+        RequestAttributes req = RequestContextHolder.getRequestAttributes();
+        if (req != null && req.getAttribute(KEY + t, RequestAttributes.SCOPE_REQUEST) instanceof Coordinators c) return c;
         Coordinators v = academic.coordinators();
         if (v == null || v.items() == null) v = new Coordinators(null, List.of());
-        cache.put(t, new Cached(v, System.currentTimeMillis()));
+        if (req != null) req.setAttribute(KEY + t, v, RequestAttributes.SCOPE_REQUEST);
         return v;
     }
 

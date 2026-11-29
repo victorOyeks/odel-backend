@@ -355,7 +355,9 @@ class AcademicSetupJourneyTest {
         JsonNode view = ok(admin.get("/api/v1/academic/staffing"), 200);
         assertThat(view.get("needLecturer").asInt()).isEqualTo(2);
         assertThat(view.get("studentsImported").asBoolean()).isFalse();
-        assertThat(step("STAFFING").get("summary").asText()).isEqualTo("2 courses still need a lecturer · 1 centre needs a coordinator");
+        // Mrs Ade was invited as Akure's coordinator, so Akure already has her (the role and the staffing are one).
+        assertThat(step("STAFFING").get("summary").asText()).isEqualTo("2 courses still need a lecturer");
+        assertThat(view.at("/centres/0/coordinator/fullName").asText()).isEqualTo("Mrs Bisi Ade");
         assertThat(ok(admin.get("/api/v1/academic/courses?lecturer=none"), 200).get("total").asInt()).isEqualTo(2);
 
         // Only someone with the Lecturer role can lecture.
@@ -365,7 +367,7 @@ class AcademicSetupJourneyTest {
         JsonNode row = ok(admin.send("PUT", "/api/v1/academic/staffing/courses/" + courseId, Map.of("lecturerId", belloId, "notify", true), "application/json"), 200);
         assertThat(row.at("/lecturer/fullName").asText()).isEqualTo("Dr Funmi Bello");
         assertThat(step("STAFFING").get("status").asText()).isEqualTo("IN_PROGRESS");
-        assertThat(step("STAFFING").get("summary").asText()).isEqualTo("1 course still needs a lecturer · 1 centre needs a coordinator");
+        assertThat(step("STAFFING").get("summary").asText()).isEqualTo("1 course still needs a lecturer");
         ok(admin.send("PUT", "/api/v1/academic/staffing/courses/" + course2Id, Map.of("lecturerId", belloId, "notify", false), "application/json"), 200);
         ok(admin.send("PUT", "/api/v1/academic/staffing/centres/" + centreId, Map.of("coordinatorId", adeId), "application/json"), 200);
         assertThat(ok(admin.get("/api/v1/academic/centres/" + centreId), 200).at("/coordinator/fullName").asText()).isEqualTo("Mrs Bisi Ade");

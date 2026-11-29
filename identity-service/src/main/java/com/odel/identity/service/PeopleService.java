@@ -108,8 +108,8 @@ public class PeopleService {
     static PersonView view(User u, List<RoleAssignment> rs) {
         List<RoleView> rv = rs.stream().map(r -> new RoleView(r.getId(), r.getRole().name(), r.getRole().label(), r.getScopeType().name(),
                 r.getScopeId(), ScopeRules.label(r.getRole(), r.getScopeType(), r.getScopeLabel()))).toList();
-        String scope = rv.stream().map(RoleView::scopeLabel).filter(Objects::nonNull).distinct().collect(Collectors.joining(" · "));
-        return new PersonView(u.getId(), u.getFullName(), u.getEmail(), u.initials(), u.getStatus().name(), rv, scope.isEmpty() ? null : scope,
+        String scope = ScopeRules.summary(rv.stream().map(RoleView::scopeType).toList(), rv.stream().map(RoleView::scopeLabel).toList());
+        return new PersonView(u.getId(), u.getFullName(), u.getEmail(), u.initials(), u.getStatus().name(), rv, scope,
                 u.mfaEnabled(), u.getInvitedAt(), u.getAcceptedAt(), u.getLastSignInAt(), u.getSuspendedAt(), u.getSuspendedReason());
     }
 
@@ -208,6 +208,11 @@ public class PeopleService {
         users.saveAndFlush(u);
         for (Resolved r : rs) roles.save(assignment(u, r, actor));
         roles.flush();
+        List<UUID> centres = coordinatorCentres(rs);
+        if (!centres.isEmpty()) {
+            // Invited as a centre's coordinator: the staffing follows (the invitation says it; no second email).
+            applyCoordinators(academic.setCoordinator(u.getId(), fullName, centres, actor, false).items(), actor);
+        }
         String what = rs.stream().map(r -> ScopeRules.invitationLabel(r.role(), r.scopeType(), r.label())).collect(Collectors.joining(" and "));
         audit.record(new AuditService.Entry(TenantContext.require(), actor, "STAFF_INVITED", "user", u.getId(),
                 "Invited " + fullName + " as " + what, null, Map.of("email", email, "roles", rs.stream().map(r -> r.role().name()).toList())));
@@ -346,14 +351,25 @@ public class PeopleService {
         List<Resolved> wanted = resolveRoles(in.roles(), f, tenants.current().name());
         if (!f.isEmpty()) throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Some details need fixing.", f);
         List<RoleAssignment> current = roles.forUsers(List.of(id));
-        Set<String> wantedKeys = wanted.stream().map(r -> r.role() + "|" + r.scopeType() + "|" + r.scopeId()).collect(Collectors.toSet());
-        List<RoleAssignment> removed = current.stream().filter(r -> !wantedKeys.contains(r.getRole() + "|" + r.getScopeType() + "|" + r.getScopeId())).toList();
+        // Centre coordinator roles follow the staffing (academic-service): they are changed there and written back below.
+        Set<String> wantedKeys = wanted.stream().filter(r -> r.role() != Role.CENTRE_COORDINATOR).map(r -> r.role() + "|" + r.scopeType() + "|" + r.scopeId()).collect(Collectors.toSet());
+        List<RoleAssignment> removed = current.stream().filter(r -> r.getRole() != Role.CENTRE_COORDINATOR)
+                .filter(r -> !wantedKeys.contains(r.getRole() + "|" + r.getScopeType() + "|" + r.getScopeId())).toList();
         Set<String> currentKeys = current.stream().map(r -> r.getRole() + "|" + r.getScopeType() + "|" + r.getScopeId()).collect(Collectors.toSet());
-        List<Resolved> added = wanted.stream().filter(r -> !currentKeys.contains(r.role() + "|" + r.scopeType() + "|" + r.scopeId())).toList();
+        List<Resolved> added = wanted.stream().filter(r -> r.role() != Role.CENTRE_COORDINATOR)
+                .filter(r -> !currentKeys.contains(r.role() + "|" + r.scopeType() + "|" + r.scopeId())).toList();
         if (u.getId().equals(cu.userId()) && removed.stream().anyMatch(r -> r.getRole() == Role.ODEL_ADMIN)
                 && wanted.stream().noneMatch(r -> r.role() == Role.ODEL_ADMIN)) {
             throw new ApiException(HttpStatus.CONFLICT, "own_admin_role", "You cannot remove your own ODeL admin role. Ask another ODeL admin.");
         }
+        List<UUID> wantedCentres = coordinatorCentres(wanted);
+        Set<UUID> currentCentres = current.stream().filter(r -> r.getRole() == Role.CENTRE_COORDINATOR && r.getScopeId() != null)
+                .map(RoleAssignment::getScopeId).collect(Collectors.toSet());
+        boolean coordinatorChanged = !new HashSet<>(wantedCentres).equals(currentCentres);
+        if (coordinatorChanged && u.getStatus() == User.Status.SUSPENDED && !currentCentres.containsAll(wantedCentres)) {
+            throw new ApiException(HttpStatus.CONFLICT, "suspended", u.getFullName() + " is suspended. Restore their access before making them a centre's coordinator.");
+        }
+        CoordinatorMirror mirror = coordinatorChanged ? academic.setCoordinator(u.getId(), u.getFullName(), wantedCentres, actor, true) : null;
         for (RoleAssignment r : removed) {
             audit.record(new AuditService.Entry(TenantContext.require(), actor, "ROLE_REMOVED", "role_assignment", r.getId(),
                     "Removed " + u.getFullName() + "'s role " + ScopeRules.invitationLabel(r.getRole(), r.getScopeType(), r.getScopeLabel()), null, null));
@@ -367,12 +383,70 @@ public class PeopleService {
             audit.record(new AuditService.Entry(TenantContext.require(), actor, "ROLE_GRANTED", "role_assignment", a.getId(),
                     "Gave " + u.getFullName() + " the role " + ScopeRules.invitationLabel(r.role(), r.scopeType(), r.label()), null, null));
         }
+        if (mirror != null) {
+            roles.flush();
+            List<CoordinatorRoles> items = new ArrayList<>(mirror.items());
+            if (items.stream().noneMatch(i -> i.userId().equals(u.getId()))) {
+                items.add(new CoordinatorRoles(u.getId(), wanted.stream().filter(r -> r.role() == Role.CENTRE_COORDINATOR)
+                        .map(r -> new CentreLabel(r.scopeId(), r.label())).toList()));
+            }
+            applyCoordinators(items, actor);
+        }
         u.setUpdatedAt(clock.instant());
         users.saveAndFlush(u);
         roles.flush();
         // A removed role must stop working at once: the person signs in again and sees their new roles.
         if (!removed.isEmpty()) sessions.deleteAllForUser(u.getId());
         return view(u);
+    }
+
+    // ---- centre coordinators
+
+    private static List<UUID> coordinatorCentres(List<Resolved> rs) {
+        return rs.stream().filter(r -> r.role() == Role.CENTRE_COORDINATOR && r.scopeId() != null).map(Resolved::scopeId).distinct().toList();
+    }
+
+    /**
+     * academic-service's staffing changed (or People & roles asked it to): each person's Centre coordinator roles become
+     * exactly one per centre they coordinate. Audited; someone who lost a centre is signed out (they see their new roles
+     * next time). Nothing happens for a person whose roles already match.
+     */
+    @Transactional
+    public void applyCoordinators(List<CoordinatorRoles> items, AuditService.Actor actor) {
+        if (items == null) return;
+        for (CoordinatorRoles item : items) {
+            if (item == null || item.userId() == null) continue;
+            Optional<User> found = users.findById(item.userId()).filter(x -> x.getAuthType() == User.AuthType.GOOGLE);
+            if (found.isEmpty()) continue;
+            User u = found.get();
+            Map<UUID, String> wanted = new LinkedHashMap<>();
+            if (item.centres() != null) for (CentreLabel c : item.centres()) if (c.id() != null) wanted.put(c.id(), c.label());
+            List<RoleAssignment> current = roles.forUsers(List.of(u.getId())).stream().filter(r -> r.getRole() == Role.CENTRE_COORDINATOR).toList();
+            List<RoleAssignment> removed = current.stream().filter(r -> r.getScopeType() != ScopeType.CENTRE || !wanted.containsKey(r.getScopeId())).toList();
+            Set<UUID> have = current.stream().filter(r -> r.getScopeType() == ScopeType.CENTRE).map(RoleAssignment::getScopeId).collect(Collectors.toSet());
+            List<Map.Entry<UUID, String>> added = wanted.entrySet().stream().filter(e -> !have.contains(e.getKey())).toList();
+            if (removed.isEmpty() && added.isEmpty()) continue;
+            for (RoleAssignment r : removed) {
+                audit.record(new AuditService.Entry(TenantContext.require(), actor, "ROLE_REMOVED", "role_assignment", r.getId(),
+                        "Removed " + u.getFullName() + "'s role " + ScopeRules.invitationLabel(r.getRole(), r.getScopeType(), r.getScopeLabel())
+                                + " (no longer the centre's coordinator)", null, null));
+            }
+            if (!removed.isEmpty()) {
+                roles.deleteIds(removed.stream().map(RoleAssignment::getId).toList());
+                if (removed.stream().anyMatch(r -> r.getId().equals(u.getLastRoleAssignmentId()))) u.setLastRoleAssignmentId(null);
+                roles.flush();
+            }
+            for (Map.Entry<UUID, String> e : added) {
+                RoleAssignment a = roles.save(assignment(u, new Resolved(Role.CENTRE_COORDINATOR, ScopeType.CENTRE, e.getKey(), e.getValue()), actor));
+                audit.record(new AuditService.Entry(TenantContext.require(), actor, "ROLE_GRANTED", "role_assignment", a.getId(),
+                        "Gave " + u.getFullName() + " the role " + ScopeRules.invitationLabel(Role.CENTRE_COORDINATOR, ScopeType.CENTRE, e.getValue())
+                                + " (the centre's coordinator)", null, null));
+            }
+            u.setUpdatedAt(clock.instant());
+            users.saveAndFlush(u);
+            roles.flush();
+            if (!removed.isEmpty()) sessions.deleteAllForUser(u.getId());
+        }
     }
 
     // ---- suspend, reinstate, resend, two-step reset ----

@@ -14,6 +14,22 @@ public final class StaffDtos {
 
     public record StaffSummary(long total, long invited, long active, long suspended, Map<String, Long> byRole) {}
 
+    // ---- Centre coordinators, kept in step with academic-service's staffing
+
+    public record ActorIn(UUID userId, String name, String role) {}
+
+    public record CentreLabel(UUID id, String label) {}
+
+    /** A person's Centre coordinator roles as they must be: one per centre they coordinate. */
+    public record CoordinatorRoles(UUID userId, List<CentreLabel> centres) {}
+
+    /** academic-service's answer; applied=false: no session to staff yet, so the roles stay as asked. */
+    public record CoordinatorMirror(boolean applied, List<CoordinatorRoles> items) {}
+
+    public record CoordinatorSyncIn(List<CoordinatorRoles> items, ActorIn actor) {}
+
+    public record CoordinatorSetIn(String fullName, List<UUID> centreIds, ActorIn actor, Boolean sendNotice) {}
+
     /** From academic-service. */
     public record Scope(String scopeType, UUID id, String label) {}
 

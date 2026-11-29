@@ -36,10 +36,13 @@ public class StaffingService {
     private final NotificationClient notifications;
     private final AuditService audit;
     private final Clock clock;
+    private final CoordinatorService coordinators;
 
     public StaffingService(StaffAssignmentRepository assignments, CourseRepository courses, CentreRepository centres,
                            SessionRepository sessionRepo, CourseProgrammeRepository offers, ProgrammeRepository programmes,
-                           DepartmentRepository departments, SessionService sessions, IdentityClient identity, StudentsClient students, NotificationClient notifications, AuditService audit, Clock clock) {
+                           DepartmentRepository departments, SessionService sessions, IdentityClient identity, StudentsClient students, NotificationClient notifications, AuditService audit, Clock clock,
+                           CoordinatorService coordinators) {
+        this.coordinators = coordinators;
         this.assignments = assignments;
         this.courses = courses;
         this.centres = centres;
@@ -173,19 +176,7 @@ public class StaffingService {
         Map<String, String> f = new LinkedHashMap<>();
         check(staff, in.coordinatorId(), StaffAssignment.Kind.COORDINATOR, "coordinatorId", f);
         StructureService.fail(f);
-        List<StaffAssignment> before = assignments.findBySessionIdAndCentreIdAndKind(s.getId(), centreId, StaffAssignment.Kind.COORDINATOR);
-        boolean same = before.stream().anyMatch(a -> a.getUserId().equals(in.coordinatorId()));
-        assignments.deleteAll(before);
-        assignments.flush();
-        if (in.coordinatorId() != null) assignments.saveAndFlush(assignment(s, StaffAssignment.Kind.COORDINATOR, null, centreId, in.coordinatorId(), actor));
-        audit.record(new AuditService.Entry(TenantContext.require(), actor, "STAFFING_CENTRE_SET", "centre", centreId,
-                in.coordinatorId() == null ? "Removed the coordinator of " + c.getName() + " for " + s.getName()
-                        : staff.get(in.coordinatorId()).fullName() + " coordinates " + c.getName() + " in " + s.getName(), null, null));
-        if (in.coordinatorId() != null && !same && !Boolean.FALSE.equals(in.sendEmail())) {
-            notifications.assigned(staff.get(in.coordinatorId()), "Centre coordinator for " + c.getName(), s.getName());
-        }
-        Person p = in.coordinatorId() == null ? null : Person.of(in.coordinatorId(), staff);
-        return new CentreRow(new CentreRef(c.getId(), c.getName(), c.getCode()), p, studentsClient.summary().atCentre(centreId), p == null);
+        return coordinators.assign(s, c, in.coordinatorId(), !Boolean.FALSE.equals(in.sendEmail()), staff, actor, studentsClient.summary().atCentre(centreId));
     }
 
     /** W-16d: fills the empty places of a session from an earlier one; never overwrites. */
@@ -218,6 +209,8 @@ public class StaffingService {
             taken.add(slot(a));
         }
         assignments.saveAllAndFlush(add);
+        List<UUID> coordinatorsCopied = add.stream().filter(a -> a.getKind() == StaffAssignment.Kind.COORDINATOR).map(StaffAssignment::getUserId).distinct().toList();
+        if (!coordinatorsCopied.isEmpty()) coordinators.push(coordinatorsCopied, actor);
         audit.record(new AuditService.Entry(TenantContext.require(), actor, "STAFFING_COPIED", "session", to.getId(),
                 "Copied " + add.size() + " staffing places from " + from.getName() + " to " + to.getName() + (skipped.isEmpty() ? "" : " (" + skipped.size() + " skipped)"), null, null));
         return new CopyResult(add.size(), skipped, from.getName(), to.getName());

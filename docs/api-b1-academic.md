@@ -193,7 +193,36 @@ Replaces that course's staffing for the session. One facilitator per centre. `no
 (template `staff.assigned`). Returns the course row.
 
 ### `PUT /academic/staffing/centres/{centreId}` (W-16c)
-`{"sessionId":null,"coordinatorId":"uuid|null","notify":true}` → the centre row.
+`{"sessionId":null,"coordinatorId":"uuid|null","notify":true}` → the centre row, plus on a save `"replaced":{"id","fullName","status"}|null`
+(the coordinator who lost the centre) and `"warning"` ("Mrs Bisi Ade already coordinates Akure Study Centre. She will coordinate both.")
+or null.
+
+**Centre coordinators (owner decision, 29 Nov 2026).** Each centre has exactly one coordinator per session; one person may
+coordinate several centres, with a warning. The staffing (centre → coordinator) is the single source of truth: registration
+approvals and A-07 rows, course progress and live attendance all limit a coordinator to the centres she coordinates. Her
+`CENTRE_COORDINATOR` roles in identity-service always list the same centres, one `CENTRE` scope per centre she coordinates in the
+live sessions (the active session and the one being set up):
+- assigning here replaces the previous coordinator (audited `STAFFING_CENTRE_SET` and `COORDINATOR_REPLACED`); the replaced
+  person's role on that centre is removed in the same transaction (`ROLE_REMOVED`, signed out everywhere) and the new
+  coordinator's role is added (`ROLE_GRANTED`). If identity-service refuses, nothing is saved;
+- People & roles → Edit roles (and invitations) with Centre coordinator roles change the staffing the same way (see §8);
+- the email/bell (`staff.assigned`) says "Centre coordinator for Lagos (Ikeja) Study Centre (you also coordinate Akure Study Centre)";
+- after each start academic-service repairs drift once per university: a role on a centre with no coordinator in the session
+  being set up makes the person its coordinator; otherwise the staffing wins and the role goes. The same runs when a session is
+  made active (coordinators whose centres are free in the new session keep them).
+
+### `GET /academic/staffing/centres/{centreId}/check?coordinatorId=&sessionId=` (ODeL admin)
+Before saving: the person keeps their centres and gains this one. → `{"replacements":[{"centre":{"id","name","code"},
+"current":{"id","fullName","status"},"question":"Lagos (Ikeja) Study Centre's coordinator is Mr Tayo Lawal. Replace him with Mrs Bisi Ade?"}],
+"warning":"Mrs Bisi Ade already coordinates Akure Study Centre. She will coordinate both."|null,"alsoCoordinates":[{"id","name","code"}],"centres":2}`.
+
+### `POST /academic/staffing/coordinators/check` (ODeL admin)
+`{"userId","centreIds":["…"],"sessionId":null}`: the person would coordinate exactly these centres (Edit roles) → same shape.
+
+### `GET /academic/staffing/my-centres` (any staff role)
+The signed-in coordinator's centres in the live sessions → `{"items":[{"id","name","code"}]}` (empty for anyone else). The
+staff web shows a centre switcher ("Akure · Lagos (Ikeja) · Both", default both) on Approvals, A-07, course students and live
+attendance when there are two or more; those lists take `centreId`.
 
 ### `POST /academic/staffing/copy` (W-16d)
 `{"toSessionId":null,"fromSessionId":null}` (defaults: to the current session, from the session before it) →
@@ -330,6 +359,13 @@ Row checks: name, email domain, email already here or twice in the file, unknown
 `{"roles":[{"role","scopeType","scopeId"}]}` replaces the person's roles (at least one). Each added or removed role is audited
 (`ROLE_GRANTED`, `ROLE_REMOVED`). If a role is removed the person is signed out everywhere (their next sign-in shows their new roles).
 You cannot remove your own `ODEL_ADMIN` role (`409 own_admin_role` "You cannot remove your own ODeL admin role. Ask another ODeL admin.").
+`CENTRE_COORDINATOR` roles (one per centre) are the centres' coordinators: adding one makes the person that centre's coordinator
+in the session being set up (replacing whoever had it, whose role on it is removed); removing one leaves the centre without a
+coordinator. Ask `POST /academic/staffing/coordinators/check` first for the replace question and the warning. Making a suspended
+person a coordinator is refused (`409 suspended`). With no session yet the roles are saved as given and the staffing follows
+when a session exists. Invitations with a Centre coordinator role assign the centre the same way (no second email).
+The people list's `scopeLabel` shows several centres as "Akure Study Centre + 1 more" (both names when short). The session's
+roles (`GET /session`) show one "Centre coordinator" entry for all of a person's centres ("Akure Study Centre · Lagos (Ikeja)").
 
 ### `GET /people/{id}/suspend-check` (W-21)
 `{"warnings":["They facilitate 2 course groups (CSC 201 · Data Structures · Akure Study Centre, …). Reassign them so students are not left without support."],"staffing":[…current session places…]}` (also warns about courses they lecture and centres they coordinate).
@@ -374,10 +410,15 @@ Only this university's entries; newest first; `from`/`to` are calendar days in A
 - `GET /internal/academic/scopes/{scopeType}/{id}` → `{"scopeType","id","label"}` (404 if not in this university).
 - `GET /internal/academic/scopes/resolve?scopeType=COURSE&code=CSC201` → same (404 if not found).
 - `GET /internal/academic/staffing/users/{userId}` → `{"items":[{"kind":"FACILITATOR","what":"Facilitator · CSC 201 · Akure Study Centre","session":"2026/2027","current":true}]}`.
+- `PUT /internal/academic/staffing/coordinators/users/{userId}` `{"fullName","centreIds":[…],"actor":{"userId","name","role"},"sendNotice":true}`
+  → `{"applied":true,"items":[{"userId","centres":[{"id","label"}]}]}`: Edit roles / invitations; the person coordinates exactly
+  these centres; the answer is the Centre coordinator roles of everyone affected (`applied:false` when there is no session yet).
 
 ### identity-service (:9301) provides (new)
 - `GET /internal/staff?role=LECTURER` → `[{"id","fullName","email","status","roles":[{"role","scopeType","scopeId","scopeLabel"}]}]` (no role → everyone).
 - `GET /internal/staff/summary` → `{"total":64,"invited":12,"active":51,"suspended":1,"byRole":{"LECTURER":30,…}}`.
+- `PUT /internal/staff/centre-coordinators` `{"items":[{"userId","centres":[{"id","label"}]}],"actor":{…}}` → `204`: each person's
+  Centre coordinator roles become exactly these centres (audited; a person who lost one is signed out).
 
 ### expected from the students service (:9305)
 - `GET /internal/students/summary` →

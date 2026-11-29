@@ -71,6 +71,27 @@ public final class ScopeRules {
         };
     }
 
+    /**
+     * The people list's Scope column: each place once, in order. Several study centres (one person coordinating more than
+     * one) read "Akure Study Centre + 1 more", or both names when they are short ("Akure · Ondo").
+     */
+    public static String summary(List<String> scopeTypes, List<String> labels) {
+        List<String> others = new java.util.ArrayList<>(), centres = new java.util.ArrayList<>();
+        for (int i = 0; i < labels.size(); i++) {
+            String l = labels.get(i);
+            if (l == null || l.isBlank()) continue;
+            List<String> into = "CENTRE".equals(scopeTypes.get(i)) ? centres : others;
+            if (!into.contains(l)) into.add(l);
+        }
+        List<String> parts = new java.util.ArrayList<>(others);
+        if (centres.size() == 1) parts.add(centres.get(0));
+        else if (centres.size() == 2 && (centres.get(0) + " · " + centres.get(1)).length() <= SHORT) parts.add(centres.get(0) + " · " + centres.get(1));
+        else if (centres.size() > 1) parts.add(centres.get(0) + " + " + (centres.size() - 1) + " more");
+        return parts.isEmpty() ? null : String.join(" · ", parts);
+    }
+
+    static final int SHORT = 32;
+
     private static String kind(String prefix, String name, String... already) {
         if (name == null || name.isBlank()) return name;
         String n = name.trim();

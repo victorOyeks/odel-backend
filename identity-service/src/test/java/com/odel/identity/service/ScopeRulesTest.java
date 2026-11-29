@@ -44,4 +44,17 @@ class ScopeRulesTest {
         assertThat(ScopeRules.label(Role.SUPER_ADMIN, ScopeType.PLATFORM, "ODeL Platform")).isEqualTo("ODeL Platform");
         assertThat(ScopeRules.invitationLabel(Role.HOD, ScopeType.DEPARTMENT, "Computer Science")).isEqualTo("Head of Department for Department of Computer Science");
     }
+
+    @Test
+    void severalCentresInTheScopeColumn() {
+        assertThat(ScopeRules.summary(java.util.List.of("CENTRE", "CENTRE"), java.util.List.of("Akure Study Centre", "Lagos (Ikeja) Study Centre")))
+                .isEqualTo("Akure Study Centre + 1 more");
+        assertThat(ScopeRules.summary(java.util.List.of("CENTRE", "CENTRE"), java.util.List.of("Akure", "Ondo"))).isEqualTo("Akure · Ondo");
+        assertThat(ScopeRules.summary(java.util.List.of("CENTRE", "CENTRE", "CENTRE"), java.util.List.of("Akure", "Ondo", "Ilesa"))).isEqualTo("Akure + 2 more");
+        assertThat(ScopeRules.summary(java.util.List.of("DEPARTMENT", "CENTRE", "DEPARTMENT"),
+                java.util.List.of("Department of Computer Science", "Akure Study Centre", "Department of Computer Science")))
+                .isEqualTo("Department of Computer Science · Akure Study Centre");
+        assertThat(ScopeRules.summary(java.util.List.of("UNIVERSITY"), java.util.List.of("Whole university"))).isEqualTo("Whole university");
+        assertThat(ScopeRules.summary(java.util.List.of(), java.util.List.of())).isNull();
+    }
 }

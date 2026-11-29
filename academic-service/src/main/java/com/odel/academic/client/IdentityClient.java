@@ -2,6 +2,7 @@ package com.odel.academic.client;
 
 import com.odel.academic.dto.PeerDtos.Staff;
 import com.odel.academic.dto.PeerDtos.StaffSummary;
+import com.odel.academic.dto.StaffingDtos;
 import com.odel.common.ApiException;
 import com.odel.common.audit.AuditService;
 import com.odel.common.internal.InternalClient;
@@ -53,6 +54,16 @@ public class IdentityClient {
             log.warn("Staff summary unavailable: {}", e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /**
+     * Makes each person's Centre coordinator roles match the centres they coordinate (one CENTRE scope per centre). Throws
+     * when identity-service does not answer, so the staffing change rolls back with it.
+     */
+    public void syncCoordinators(List<StaffingDtos.CoordinatorRoles> items, AuditService.Actor actor) {
+        if (items.isEmpty()) return;
+        internal.put(InternalClient.Service.IDENTITY, "/internal/staff/centre-coordinators",
+                new StaffingDtos.CoordinatorSyncIn(items, new StaffingDtos.ActorIn(actor.userId(), actor.name(), actor.role())), Void.class);
     }
 
     /** The audit actor for the signed-in person (their name from identity-service, cached for five minutes). */

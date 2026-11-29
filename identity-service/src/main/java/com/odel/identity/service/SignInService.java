@@ -45,7 +45,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -282,7 +285,7 @@ public class SignInService {
     /** Sets the stage after the second factor: one role signs straight in, several use the remembered one or ask. */
     public void chooseRoleStage(User user, SessionData data) {
         List<RoleAssignment> mine = roles.findByUserIdOrderByCreatedAt(user.getId());
-        if (mine.size() == 1) {
+        if (choices(mine) == 1) {
             data.activeRoleId = mine.get(0).getId();
             data.activeRole = mine.get(0).getRole();
             data.stage = SessionData.Stage.SIGNED_IN;
@@ -324,16 +327,42 @@ public class SignInService {
     public SessionView view(String sessionKey, SessionData data) {
         User user = users.findById(data.userId).orElseThrow();
         TenantInfo tenant = tenants.get(data.tenantId);
-        List<SessionView.RoleView> list = roles.findByUserIdOrderByCreatedAt(user.getId()).stream()
-                .map(r -> new SessionView.RoleView(r.getId(), r.getRole().name(), r.getRole().label(), r.getScopeType().name(),
-                        r.getScopeId(), ScopeRules.label(r.getRole(), r.getScopeType(), r.getScopeLabel() != null ? r.getScopeLabel() : tenant.name())))
-                .toList();
+        List<SessionView.RoleView> list = collapse(roles.findByUserIdOrderByCreatedAt(user.getId()), data.activeRoleId, tenant.name());
         Long left = sessions.remainingSeconds(sessionKey);
         long ttl = sessions.ttl(data).toSeconds();
         Instant expires = clock.instant().plusSeconds(left == null || left < 0 ? ttl : left);
         return new SessionView(data.stage.name(),
                 new SessionView.UserView(user.getId(), user.getFullName(), user.getEmail(), user.initials()),
                 list, data.activeRoleId, ttl, expires.atZone(ZoneId.of(props.timeZone())).toOffsetDateTime());
+    }
+
+    /** How many roles a person chooses between: all their Centre coordinator roles are one choice (the same access). */
+    static int choices(List<RoleAssignment> mine) {
+        return (int) mine.stream().map(r -> r.getRole() == Role.CENTRE_COORDINATOR ? "CC" : r.getId().toString()).distinct().count();
+    }
+
+    /**
+     * The session's roles: one "Centre coordinator" entry for every centre the person coordinates ("Akure Study Centre ·
+     * Lagos (Ikeja) Study Centre"), carrying the active assignment's id when it is one of them.
+     */
+    static List<SessionView.RoleView> collapse(List<RoleAssignment> mine, UUID activeRoleId, String universityName) {
+        List<SessionView.RoleView> out = new ArrayList<>();
+        List<RoleAssignment> cc = mine.stream().filter(r -> r.getRole() == Role.CENTRE_COORDINATOR).toList();
+        boolean ccDone = false;
+        for (RoleAssignment r : mine) {
+            if (r.getRole() == Role.CENTRE_COORDINATOR) {
+                if (ccDone) continue;
+                ccDone = true;
+                UUID id = cc.stream().map(RoleAssignment::getId).filter(x -> x.equals(activeRoleId)).findFirst().orElse(r.getId());
+                String label = cc.stream().map(x -> ScopeRules.label(x.getRole(), x.getScopeType(), x.getScopeLabel())).filter(Objects::nonNull).distinct()
+                        .collect(Collectors.joining(" · "));
+                out.add(new SessionView.RoleView(id, r.getRole().name(), r.getRole().label(), r.getScopeType().name(), cc.size() == 1 ? r.getScopeId() : null, label));
+                continue;
+            }
+            out.add(new SessionView.RoleView(r.getId(), r.getRole().name(), r.getRole().label(), r.getScopeType().name(),
+                    r.getScopeId(), ScopeRules.label(r.getRole(), r.getScopeType(), r.getScopeLabel() != null ? r.getScopeLabel() : universityName)));
+        }
+        return out;
     }
 
     // ---- helpers ----

@@ -3,7 +3,7 @@ package com.odel.identity.client;
 import com.odel.common.ApiException;
 import com.odel.common.internal.InternalClient;
 import com.odel.identity.dto.PeopleDtos.Place;
-import com.odel.identity.dto.StaffDtos.Scope;
+import com.odel.identity.dto.StaffDtos.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -40,6 +40,17 @@ public class AcademicClient {
             if (e.status() == HttpStatus.NOT_FOUND) return Optional.empty();
             throw e;
         }
+    }
+
+    /**
+     * People & roles changed a person's Centre coordinator roles: academic-service makes the staffing match (replacing other
+     * coordinators) and answers the roles of everyone affected. Throws when academic-service does not answer, so the role
+     * change is not saved on its own.
+     */
+    public CoordinatorMirror setCoordinator(UUID userId, String fullName, List<UUID> centreIds, com.odel.common.audit.AuditService.Actor actor, boolean notify) {
+        CoordinatorMirror m = internal.put(InternalClient.Service.ACADEMIC, "/internal/academic/staffing/coordinators/users/" + userId,
+                new CoordinatorSetIn(fullName, centreIds, new ActorIn(actor.userId(), actor.name(), actor.role()), notify), CoordinatorMirror.class);
+        return m == null ? new CoordinatorMirror(false, List.of()) : m;
     }
 
     private record Places(List<Place> items) {}

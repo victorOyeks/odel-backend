@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * carry-over, and downloads her slip; over 20 and under 15 refused; a late request approved and one declined; a course change
  * approved by Mrs Ade and visible to Adeola (R-09d); A-07 lists her with 7 courses and 18 units; the Lagos coordinator cannot
  * see or decide Akure's requests; moving Adeola to Lagos emails three people, keeps history and hands her open request over;
- * tenant isolation for every new endpoint.
+ * tenant isolation for every new endpoint; one coordinator for two centres (warning, replace question, the replaced coordinator
+ * loses the centre, Edit roles hands it back) with roles and staffing kept as one.
  *
  * Run: ODEL_E2E_GATEWAY=http://localhost:9300 mvn -pl e2e-tests test -Dtest=RegistrationJourneyTest
  */
@@ -620,5 +621,75 @@ class RegistrationJourneyTest {
         assertThat(yemiB.post("/api/v1/students/" + adeolaId + "/move-centre", Map.of("centreCode", "LAG", "reason", "Not ours")).status()).isEqualTo(404);
         assertThat(yemiB.get("/api/v1/students/" + adeolaId + "/centre-moves").status()).isEqualTo(404);
         assertThat(yemiB.get("/api/v1/registration/me").status()).as("staff, not a student").isEqualTo(403);
+    }
+
+    // ------------------------------------------------------------------ one coordinator, two centres (29 Nov 2026)
+
+    @Test
+    @Order(9)
+    void oneCoordinatorRunsTwoCentresAndEachCentreHasOne() {
+        // Before: Mr Lawal sees Lagos's requests, Mrs Ade does not.
+        assertThat(ok(lawalB.get("/api/v1/registration/requests?status=ALL"), 200).get("items").findValuesAsText("id")).contains(secondChangeId);
+        assertThat(ok(adeB.get("/api/v1/registration/requests?status=ALL"), 200).get("items").findValuesAsText("id")).doesNotContain(secondChangeId);
+
+        // The Centres page asks first: Lagos changes hands, and she already runs Akure.
+        JsonNode check = ok(ngoziB.get("/api/v1/academic/staffing/centres/" + lagosId + "/check?coordinatorId=" + adeId), 200);
+        assertThat(check.at("/replacements/0/question").asText()).isEqualTo("Lagos (Ikeja)'s coordinator is Mr Tayo Lawal. Replace him with Mrs Bisi Ade?");
+        assertThat(check.get("warning").asText()).isEqualTo("Mrs Bisi Ade already coordinates Akure Study Centre. She will coordinate both.");
+        assertThat(check.get("centres").asInt()).isEqualTo(2);
+
+        // Assigned: the answer carries the warning and who was replaced.
+        JsonNode row = ok(put(ngoziB, "/api/v1/academic/staffing/centres/" + lagosId, Map.of("coordinatorId", adeId, "notify", false)), 200);
+        assertThat(row.at("/coordinator/fullName").asText()).isEqualTo("Mrs Bisi Ade");
+        assertThat(row.at("/replaced/fullName").asText()).isEqualTo("Mr Tayo Lawal");
+        assertThat(row.get("warning").asText()).isEqualTo("Mrs Bisi Ade already coordinates Akure Study Centre. She will coordinate both.");
+
+        // One source of truth: her roles list both centres, his role on Lagos is gone.
+        JsonNode her = ok(ngoziB.get("/api/v1/people/" + adeId), 200);
+        assertThat(her.at("/person/roles").findValuesAsText("scopeLabel")).containsExactlyInAnyOrder("Akure Study Centre", "Lagos (Ikeja)");
+        assertThat(her.at("/person/roles").findValuesAsText("role")).containsOnly("CENTRE_COORDINATOR");
+        assertThat(her.at("/person/scopeLabel").asText()).isEqualTo("Akure Study Centre + 1 more");
+        JsonNode him = ok(ngoziB.get("/api/v1/people/" + lawalId), 200);
+        assertThat(him.at("/person/roles").size()).isZero();
+
+        // The replaced coordinator loses Lagos at once: signed out, and with no role left he cannot sign in.
+        assertThat(lawalB.get("/api/v1/registration/requests?status=ALL").status()).isEqualTo(401);
+        assertThat(new Browser(gw, wesleyHost).googleSignIn(lawal)).endsWith("error=no_role");
+
+        // The double coordinator sees both centres' requests and rows, and can narrow to one.
+        List<String> both = ok(adeB.get("/api/v1/registration/requests?status=ALL"), 200).get("items").findValuesAsText("id");
+        assertThat(both).contains(secondChangeId, bayoLateId);
+        List<String> lagosOnly = ok(adeB.get("/api/v1/registration/requests?status=ALL&centreId=" + lagosId), 200).get("items").findValuesAsText("id");
+        assertThat(lagosOnly).contains(secondChangeId).doesNotContain(bayoLateId);
+        assertThat(ok(adeB.get("/api/v1/registration/report"), 200).get("total").asInt()).isEqualTo(4);
+        assertThat(ok(adeB.get("/api/v1/academic/staffing/my-centres"), 200).get("items").findValuesAsText("name"))
+                .containsExactly("Akure Study Centre", "Lagos (Ikeja)");
+        JsonNode session = ok(adeB.get("/api/v1/session"), 200);
+        assertThat(session.get("roles")).as("one Centre coordinator choice for both centres").hasSize(1);
+        assertThat(session.at("/roles/0/scopeLabel").asText()).isEqualTo("Akure Study Centre · Lagos (Ikeja)");
+
+        // People & roles → Edit roles gives Lagos back to Mr Lawal: same rule, the other way.
+        JsonNode back = ok(ngoziB.post("/api/v1/academic/staffing/coordinators/check", Map.of("userId", lawalId, "centreIds", List.of(lagosId))), 200);
+        assertThat(back.at("/replacements/0/question").asText()).isEqualTo("Lagos (Ikeja)'s coordinator is Mrs Bisi Ade. Replace her with Mr Tayo Lawal?");
+        assertThat(back.path("warning").isMissingNode() || back.path("warning").isNull()).as("no warning: one centre").isTrue();
+        JsonNode roles = ok(put(ngoziB, "/api/v1/people/" + lawalId + "/roles", Map.of("roles", List.of(
+                Map.of("role", "CENTRE_COORDINATOR", "scopeType", "CENTRE", "scopeId", lagosId)))), 200);
+        assertThat(roles.get("roles").findValuesAsText("scopeLabel")).containsExactly("Lagos (Ikeja)");
+        JsonNode staffing = ok(ngoziB.get("/api/v1/academic/staffing"), 200);
+        for (JsonNode c : staffing.get("centres")) {
+            String want = c.at("/centre/id").asText().equals(lagosId) ? "Mr Tayo Lawal" : "Mrs Bisi Ade";
+            assertThat(c.at("/coordinator/fullName").asText()).isEqualTo(want);
+        }
+        assertThat(ok(ngoziB.get("/api/v1/people/" + adeId), 200).at("/person/roles").findValuesAsText("scopeLabel")).containsExactly("Akure Study Centre");
+        assertThat(adeB.get("/api/v1/registration/requests").status()).as("she lost Lagos: signed out").isEqualTo(401);
+
+        // Edit roles can also give one person a second centre: Mrs Ade takes Lagos again with Akure kept.
+        JsonNode warn = ok(ngoziB.post("/api/v1/academic/staffing/coordinators/check", Map.of("userId", adeId, "centreIds", List.of(akureId, lagosId))), 200);
+        assertThat(warn.get("warning").asText()).isEqualTo("Mrs Bisi Ade already coordinates Akure Study Centre. She will coordinate both.");
+        ok(put(ngoziB, "/api/v1/people/" + adeId + "/roles", Map.of("roles", List.of(
+                Map.of("role", "CENTRE_COORDINATOR", "scopeType", "CENTRE", "scopeId", akureId),
+                Map.of("role", "CENTRE_COORDINATOR", "scopeType", "CENTRE", "scopeId", lagosId)))), 200);
+        assertThat(ok(ngoziB.get("/api/v1/academic/centres/" + lagosId), 200).at("/coordinator/fullName").asText()).isEqualTo("Mrs Bisi Ade");
+        assertThat(ok(ngoziB.get("/api/v1/people/" + lawalId), 200).at("/person/roles").size()).isZero();
     }
 }

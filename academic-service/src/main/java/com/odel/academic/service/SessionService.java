@@ -9,6 +9,7 @@ import com.odel.common.ApiException;
 import com.odel.common.OdelProperties;
 import com.odel.common.audit.AuditService;
 import com.odel.common.tenancy.TenantContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,9 +28,11 @@ public class SessionService {
     private final AuditService audit;
     private final Clock clock;
     private final ZoneId zone;
+    private final ApplicationEventPublisher events;
 
     public SessionService(SessionRepository sessions, SemesterRepository semesters, StaffAssignmentRepository assignments,
-                          AuditService audit, Clock clock, OdelProperties props) {
+                          AuditService audit, Clock clock, OdelProperties props, ApplicationEventPublisher events) {
+        this.events = events;
         this.sessions = sessions;
         this.semesters = semesters;
         this.assignments = assignments;
@@ -178,6 +181,8 @@ public class SessionService {
         s.setStatus(AcademicSession.Status.ACTIVE);
         s.setUpdatedAt(clock.instant());
         sessions.saveAndFlush(s);
+        // The live sessions changed: coordinators' roles follow the new session's staffing once this commits.
+        events.publishEvent(new CoordinatorService.SessionsChanged(TenantContext.require()));
         if (audited) {
             audit.record(new AuditService.Entry(TenantContext.require(), actor, "SESSION_ACTIVATED", "session", s.getId(),
                     "Made " + s.getName() + " the active session", null, null));

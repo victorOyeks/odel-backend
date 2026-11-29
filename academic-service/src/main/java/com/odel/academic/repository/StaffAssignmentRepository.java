@@ -26,4 +26,6 @@ public interface StaffAssignmentRepository extends JpaRepository<StaffAssignment
     List<StaffAssignment> findByUserId(UUID userId);
 
     boolean existsBySessionId(UUID sessionId);
+
+    List<StaffAssignment> findByKind(StaffAssignment.Kind kind);
 }

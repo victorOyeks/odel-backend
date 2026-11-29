@@ -57,8 +57,9 @@ public class PeerClient {
         return cached("teaching" + sessionId, 20_000, () -> internal.get(Service.ACADEMIC, "/internal/academic/teaching?sessionId=" + sessionId, Teaching.class));
     }
 
+    /** Kept two seconds only: a replaced centre coordinator loses the centre's students almost at once. */
     public Coordinators coordinators(UUID sessionId) {
-        return cached("coordinators" + sessionId, 20_000,
+        return cached("coordinators" + sessionId, 2_000,
                 () -> internal.get(Service.ACADEMIC, "/internal/academic/coordinators?sessionId=" + sessionId, Coordinators.class));
     }
 
