@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.odel</groupId>
+        <artifactId>odel-backend</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>results-service</artifactId>
+    <description>Results: score sheets (CA + exam), grades, GPA and CGPA from the programme rules, the approval chain, changes after submission, publishing with holds, statements, the university portal sync.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.odel</groupId>
+            <artifactId>common</artifactId>
+        </dependency>
+        <!-- Statements of result as PDFs (LGPL/MPL), as payment-service's receipts. -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>1.3.43</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>results-service</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
