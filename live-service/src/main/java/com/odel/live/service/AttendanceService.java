@@ -512,28 +512,54 @@ public class AttendanceService {
         return b.toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    /**
+     * LC-07: each student's classes attended of those held. With a course, that course; without one ("All my courses"), every course the
+     * caller may see this semester, a row per student with the classes of all those courses added up.
+     */
     public ByStudent byStudent(CurrentUser cu, UUID courseId, UUID semesterId, UUID centreId, String q) {
         SemesterItem sem = directory.require(semesterId);
-        TaughtCourse t = directory.course(sem, courseId);
-        access.level(cu, t);
+        List<TaughtCourse> courses = new ArrayList<>();
+        if (courseId != null) {
+            TaughtCourse t = directory.course(sem, courseId);
+            access.level(cu, t);
+            courses.add(t);
+        } else {
+            for (TaughtCourse t : directory.courses(sem)) {
+                try { access.level(cu, t); courses.add(t); } catch (ApiException e) { /* not one of hers */ }
+            }
+        }
         Optional<Set<UUID>> centres = access.centreLimit(cu, sem.sessionId());
-        List<LiveClass> held = classes.forCourses(sem.id(), List.of(courseId)).stream()
-                .filter(c -> !c.cancelled() && c.getAttendanceStatus() == LiveClass.AttendanceStatus.READY).toList();
-        Map<UUID, List<Attendance>> byStudent = held.isEmpty() ? Map.of() : attendance.forClasses(held.stream().map(LiveClass::getId).toList()).stream()
-                .collect(Collectors.groupingBy(Attendance::getStudentId));
         String query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        Map<UUID, int[]> counts = new LinkedHashMap<>();       // student → {attended, held}
+        Map<UUID, CourseStudent> who = new LinkedHashMap<>();
+        int heldAll = 0;
+        for (TaughtCourse t : courses) {
+            UUID cid = t.course().id();
+            List<LiveClass> held = classes.forCourses(sem.id(), List.of(cid)).stream()
+                    .filter(c -> !c.cancelled() && c.getAttendanceStatus() == LiveClass.AttendanceStatus.READY).toList();
+            heldAll += held.size();
+            Map<UUID, List<Attendance>> byStudent = held.isEmpty() ? Map.of() : attendance.forClasses(held.stream().map(LiveClass::getId).toList()).stream()
+                    .collect(Collectors.groupingBy(Attendance::getStudentId));
+            for (CourseStudent s : directory.classList(cid, sem.id())) {
+                if (centres.isPresent() && (s.centreId() == null || !centres.get().contains(s.centreId()))) continue;
+                if (centreId != null && !centreId.equals(s.centreId())) continue;
+                if (!query.isEmpty() && !s.fullName().toLowerCase(Locale.ROOT).contains(query) && !s.matricNumber().toLowerCase(Locale.ROOT).contains(query)) continue;
+                int attended = (int) byStudent.getOrDefault(s.studentId(), List.of()).stream().filter(a -> a.getStatus() == Attendance.Status.PRESENT).count();
+                int[] c = counts.computeIfAbsent(s.studentId(), k -> new int[2]);
+                c[0] += attended;
+                c[1] += held.size();
+                who.putIfAbsent(s.studentId(), s);
+            }
+        }
         List<ByStudentRow> rows = new ArrayList<>();
-        for (CourseStudent s : directory.classList(courseId, sem.id())) {
-            if (centres.isPresent() && (s.centreId() == null || !centres.get().contains(s.centreId()))) continue;
-            if (centreId != null && !centreId.equals(s.centreId())) continue;
-            if (!query.isEmpty() && !s.fullName().toLowerCase(Locale.ROOT).contains(query) && !s.matricNumber().toLowerCase(Locale.ROOT).contains(query)) continue;
-            int attended = (int) byStudent.getOrDefault(s.studentId(), List.of()).stream().filter(a -> a.getStatus() == Attendance.Status.PRESENT).count();
-            int n = held.size();
+        for (Map.Entry<UUID, int[]> e : counts.entrySet()) {
+            CourseStudent s = who.get(e.getKey());
+            int attended = e.getValue()[0], n = e.getValue()[1];
             int pct = n == 0 ? 0 : (int) Math.round(100.0 * attended / n);
             rows.add(new ByStudentRow(s.studentId(), s.fullName(), s.matricNumber(), s.centreName(), attended, n, pct, attended + " of " + n + " · " + pct + "%",
                     n > 0 && pct < 50));
         }
         rows.sort(Comparator.comparing(ByStudentRow::fullName));
-        return new ByStudent(held.size(), rows);
+        return new ByStudent(heldAll, rows);
     }
 }

@@ -140,7 +140,7 @@ public class StaffLiveController {
     }
 
     @GetMapping("/attendance/by-student")
-    public ByStudent byStudent(CurrentUserArg.Holder cu, @RequestParam UUID courseId, @RequestParam(required = false) UUID semesterId,
+    public ByStudent byStudent(CurrentUserArg.Holder cu, @RequestParam(required = false) UUID courseId, @RequestParam(required = false) UUID semesterId,
                                @RequestParam(required = false) UUID centreId, @RequestParam(required = false) String q) {
         return attendance.byStudent(cu.user(), courseId, semesterId, centreId, q);
     }
