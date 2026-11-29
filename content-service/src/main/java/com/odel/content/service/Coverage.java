@@ -43,10 +43,11 @@ public final class Coverage {
         if (b <= a) return sb.toString();
         if (b - a > cap) b = a + cap;
         for (int i = a / BUCKET; i < n && i * BUCKET < b; i++) {
-            // a stretch counts once playing covered at least half of it (or reached the end of the video)
+            // a stretch counts once playing covered at least half of it (the last, shorter stretch: half of its own length).
+            // Reaching the end alone does not count it: jumping to 0:18 of a 0:20 clip and letting it finish is not watching.
             int start = i * BUCKET, end = Math.min(durationSeconds, start + BUCKET);
             int covered = Math.min(b, end) - Math.max(a, start);
-            if (covered * 2 >= (end - start) || (b >= durationSeconds && end == durationSeconds && covered > 0)) sb.setCharAt(i, '1');
+            if (covered * 2 >= (end - start)) sb.setCharAt(i, '1');
         }
         return sb.toString();
     }

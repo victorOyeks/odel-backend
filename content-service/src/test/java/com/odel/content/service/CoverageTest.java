@@ -73,6 +73,14 @@ class CoverageTest {
     }
 
     @Test
+    void jumpingNearTheEndOfAShortClipIsNotDone() {
+        String b = Coverage.mark(null, 20, 0, 7, Coverage.cap(7));     // watched 7 s
+        b = Coverage.mark(b, 20, 18, 20, Coverage.cap(2));             // jumped to 0:18, let it finish
+        assertThat(b).isEqualTo("10");
+        assertThat(Coverage.done(b)).isFalse();
+    }
+
+    @Test
     void finishedAndLabels() {
         assertThat(Coverage.finished(120, 120)).isTrue();
         assertThat(Coverage.finished(111, 120)).isTrue();    // last 10 s
