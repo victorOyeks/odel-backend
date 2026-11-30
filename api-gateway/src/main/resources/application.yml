@@ -83,6 +83,11 @@ spring:
           uri: http://${RESULTS_HOST:127.0.0.1}:9312
           predicates:
             - Path=/api/v1/results/**,/api/v1/dev/results/**,/api-docs/results
+        # B7 reporting: the store refreshed every 15 minutes, activity, the coordinator / director / management dashboards and reports.
+        - id: reporting-service
+          uri: http://${REPORTING_HOST:127.0.0.1}:9314
+          predicates:
+            - Path=/api/v1/reporting/**,/api/v1/dev/reporting/**,/api-docs/reporting
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -118,6 +123,8 @@ springdoc:
         url: /api-docs/cbt
       - name: results-service
         url: /api-docs/results
+      - name: reporting-service
+        url: /api-docs/reporting
 
 management:
   endpoints:

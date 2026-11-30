@@ -17,6 +17,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `live-service` | 9309 | Live classes: the lecturer's Google connection, classes scheduled once or weekly with a Google Meet link (or a pasted Teams/Zoom/other link) behind a `MeetingProvider` with a fake for local work, clash check, reminders 24 h and 30 min before, Join from 10 minutes before, move/cancel told at once, attendance from Meet's participant report or the meeting's participant CSV matched by the matric number in the name, Meet recordings copied from Drive to Bunny into the course week (schema `live`) |
 | `exam-service` | 9310 | Exams: a question bank per course (topics, difficulty, single / several answers / true-false / theory with a marking guide, review, CSV or Excel import with a row report, the lock before the exam), exams per course and semester (CBT draw rules by topic and difficulty, a different paper per student drawn from a frozen snapshot, preview, publish; paper exams with a sealed question paper), objective answers marked on submission, theory marked anonymously by the lecturer, paper scores uploaded or typed with a row report, results per student for B6; papers and submissions for cbt-service (schema `exam`) |
 | `cbt-service` | 9311 | CBT and the exam timetable: slots by centre, room and time within working computers (centres with "Runs CBT"), carry-over clash check and special slots, eligibility (registered and fee paid), seats and exam slips with a slip code (kept only as a keyed hash), the exam hall (sign-in at the seat by matric number and slip code, the paper cached in the browser, answers synced by sequence number so nothing is lost or counted twice, the server's clock), the exam-day console for invigilators and coordinators, absentees and make-ups; hands finished attempts to exam-service for marking (schema `cbt`) |
+| `reporting-service` | 9314 | Reporting: one store per university refreshed every 15 minutes from the other services' internal APIs (students, registrations, fees paid or not, sign-ins, content progress, live attendance, tutorial check-ins, structure, staffing, results); each student's last activity, inactivity decided nightly (14 days, per university), attendance %; the coordinator, director and management dashboards where every number opens its list; course readiness; reports with a preview and an Excel or PDF download; the activity interface centre-service reads (schema `reporting`) |
 | `results-service` | 9312 | Results: a score sheet per course and semester (exam scores from exam-service, coursework typed or uploaded until B8), missing scores flagged never zero, totals, grades, GPA and CGPA from each programme's grading rules (read from academic-service, frozen on submission), the approval chain (HOD → faculty board → ODeL director → Senate, configurable; a return always goes to the lecturer), changes after submission (HOD, then the director's sign-off, then Senate notes it), publishing now or scheduled with holds for a conduct case or the university's request (never fees), statements with a verification code, carry-overs to registration, the university portal behind a `PortalGateway` (fake or CSV) with a log per record and retry, the student's results, CGPA history and progress (schema `results`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
@@ -104,6 +105,11 @@ a matric number not in the `AA/AAA/00/0000` format, and the courses `PUT /api/v1
 can be shown) or `csv` (no push: a portal file per batch). `POST /api/v1/dev/results/jobs/run {"now":"…"}` runs scheduled publishing (as if at that
 time) and the portal retry now. Anyone checks a statement at `GET /api/v1/public/results/verify/{code}` on the university's host.
 
+Reporting (B7) has no outside provider: reporting-service reads the other services every 15 minutes (`ODEL_REPORTING_REFRESH`, PT15M) and decides
+inactivity each night (`ODEL_REPORTING_NIGHTLY`, 02:00 Africa/Lagos); `ODEL_REPORTING_JOBS=false` stops both. Tutorial check-ins come from
+centre-service (`ODEL_CENTRE_URL`, :9313; while it is not running they count as none). In the dev profile `POST /api/v1/dev/reporting/refresh
+{"nightly":true}` refreshes now and `POST /api/v1/dev/reporting/fixture` fills the university's store with 3,500 synthetic students for timing.
+
 Offline Maven (this machine cannot reach Maven Central): `.mvn/maven.config` lets Maven use what is in `~/.m2`; add `-o`.
 
 ## Tests
@@ -152,7 +158,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, reporting, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |

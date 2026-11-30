@@ -9,8 +9,8 @@ ENV_FILE=$ROOT/.env.dev
 DB_NAME=${DB_NAME:-odel}
 DB_USER=${DB_USER:-odel_user}
 DEPLOY_USER=${DEPLOY_USER:-$USER}
-SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service cbt-service results-service)
-SCHEMAS=(app identity tenant notification academic student payment registration content live exam cbt results)
+SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service cbt-service results-service reporting-service)
+SCHEMAS=(app identity tenant notification academic student payment registration content live exam cbt results reporting)
 DOMAINS=(odel-dev.oyeksglobal.com odel-console-dev.oyeksglobal.com odel-api-dev.oyeksglobal.com)
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -136,6 +136,8 @@ ODEL_CBT_EXAM_MODE=http
 # Results (B6): the university portal. fake = the dev stand-in (rejects matric numbers not in the portal's format, so a retry can be
 # shown); csv = no push, a portal file per batch for the ICT unit. A real portal API joins later behind the same interface.
 ODEL_RESULTS_PORTAL_MODE=fake
+# Reporting (B7): the dashboards' store is refreshed every 15 minutes and inactivity decided at 02:00 Lagos; defaults need nothing here.
+# ODEL_REPORTING_JOBS=false would stop both (the numbers then change only on a manual refresh).
 # Dev only: every sign-in code box (authenticator and emailed codes) also accepts this code, next to the real one.
 # identity-service refuses to start if it is set without the dev profile. Never set it in production.
 ODEL_DEV_MASTER_CODE=159753
