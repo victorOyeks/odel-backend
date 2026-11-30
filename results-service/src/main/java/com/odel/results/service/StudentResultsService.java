@@ -302,6 +302,7 @@ public class StudentResultsService {
         boolean current = s.getReplacedAt() == null;
         return new Verify(true, current, st == null ? null : new StudentName(st.fullName(), st.matricNumber()), uni,
                 t == null ? null : Directory.label(t.getSessionName(), t.getSemesterNumber()), s.getGpa(), s.getCgpa(), s.getIssuedAt(),
-                current ? "This statement is genuine." : "This statement was replaced by an amended one on " + Labels.longDay(s.getReplacedAt()) + ".");
+                current ? "This statement is genuine." : "This statement was replaced by an amended one on " + Labels.longDay(s.getReplacedAt()) + ".",
+                "STATEMENT");
     }
 }

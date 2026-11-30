@@ -53,6 +53,7 @@ public final class StudentDtos {
 
     public record StudentName(String fullName, String matricNumber) {}
 
+    /** document: STATEMENT (a statement of result) or TRANSCRIPT (B10); for a transcript "semester" says what it covers. */
     public record Verify(boolean valid, boolean current, StudentName student, String university, String semester, BigDecimal gpa, BigDecimal cgpa,
-                         Instant issuedAt, String message) {}
+                         Instant issuedAt, String message, String document) {}
 }

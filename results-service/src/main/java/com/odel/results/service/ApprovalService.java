@@ -431,17 +431,23 @@ public class ApprovalService {
 
     @Transactional(readOnly = true)
     public Broadsheet broadsheet(CurrentUser cu, UUID semesterId, UUID departmentId, Integer level) {
+        return broadsheet(cu, semesterId, departmentId, null, level);
+    }
+
+    /** RS-09 the broadsheet of a department at a level, or (B10) of one programme: its department comes from the programme. */
+    @Transactional(readOnly = true)
+    public Broadsheet broadsheet(CurrentUser cu, UUID semesterId, UUID askedDepartmentId, UUID programmeId, Integer level) {
         access.requireStaff(cu);
-        if (departmentId == null) throw ApiException.badRequest("invalid", "Choose a department.");
         SemesterItem sem = directory.require(semesterId);
         GradingInForce g = directory.grading(sem.sessionId());
+        Map<UUID, ProgrammeRules> progs = programmesById(g);
+        UUID departmentId = departmentOf(askedDepartmentId, programmeId, progs);
         DepartmentRef dept = Directory.departments(g).get(departmentId);
-        if (dept == null) throw ApiException.notFound();
+        if (dept == null) {
+            throw ApiException.notFound();
+        }
         requireDepartmentView(cu, dept);
-        Map<UUID, ProgrammeRules> progs = g.programmes() == null ? Map.of() : g.programmes().stream().collect(Collectors.toMap(ProgrammeRules::id, p -> p));
-        List<StudentRef> students = directory.roster().values().stream()
-                .filter(s -> s.programmeId() != null && progs.containsKey(s.programmeId()) && departmentId.equals(progs.get(s.programmeId()).departmentId()))
-                .filter(s -> level == null || s.level() == level).sorted(Comparator.comparing(StudentRef::matricNumber)).toList();
+        List<StudentRef> students = broadsheetStudents(progs, departmentId, programmeId, level);
         Map<UUID, Sheet> semSheets = sheets.forSemester(sem.id()).stream().collect(Collectors.toMap(Sheet::getId, s -> s));
         Map<UUID, List<SheetRow>> rowsByStudent = rows.forStudents(students.stream().map(StudentRef::id).toList()).stream()
                 .filter(r -> semSheets.containsKey(r.getSheetId())).collect(Collectors.groupingBy(SheetRow::getStudentId));
@@ -504,6 +510,70 @@ public class ApprovalService {
         Cards cards = new Cards(out.size(), in, deptSheets.size(), counted == 0 ? null : (int) Math.round(passed * 100.0 / counted), probation, carry,
                 finalLevel ? new Eligible(eligible, finalists) : null);
         return new Broadsheet(new Named(dept.id(), dept.name()), level, new SemesterRef(sem.id(), Directory.label(sem)), finalLevel, courses, out, cards);
+    }
+
+    /** The programme's name for a broadsheet title (null when none was asked for). */
+    public String programmeName(UUID semesterId, UUID programmeId) {
+        if (programmeId == null) {
+            return null;
+        }
+        SemesterItem semester = directory.require(semesterId);
+        ProgrammeRules programme = programmesById(directory.grading(semester.sessionId())).get(programmeId);
+        return programme == null ? null : programme.name();
+    }
+
+    public String universityName() {
+        try {
+            return peers.tenant().name();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    static Map<UUID, ProgrammeRules> programmesById(GradingInForce grading) {
+        Map<UUID, ProgrammeRules> out = new HashMap<>();
+        if (grading.programmes() == null) {
+            return out;
+        }
+        for (ProgrammeRules programme : grading.programmes()) {
+            out.put(programme.id(), programme);
+        }
+        return out;
+    }
+
+    /** The department asked for, or the programme's own department. */
+    static UUID departmentOf(UUID departmentId, UUID programmeId, Map<UUID, ProgrammeRules> programmes) {
+        if (programmeId != null) {
+            ProgrammeRules programme = programmes.get(programmeId);
+            if (programme == null) {
+                throw ApiException.notFound();
+            }
+            return programme.departmentId();
+        }
+        if (departmentId == null) {
+            throw ApiException.badRequest("invalid", "Choose a department or a programme.");
+        }
+        return departmentId;
+    }
+
+    /** The students of the department (or only of the programme) at the level, by matric number. */
+    private List<StudentRef> broadsheetStudents(Map<UUID, ProgrammeRules> programmes, UUID departmentId, UUID programmeId, Integer level) {
+        List<StudentRef> out = new ArrayList<>();
+        for (StudentRef student : directory.roster().values()) {
+            ProgrammeRules programme = student.programmeId() == null ? null : programmes.get(student.programmeId());
+            if (programme == null || !departmentId.equals(programme.departmentId())) {
+                continue;
+            }
+            if (programmeId != null && !programmeId.equals(student.programmeId())) {
+                continue;
+            }
+            if (level != null && student.level() != level) {
+                continue;
+            }
+            out.add(student);
+        }
+        out.sort(Comparator.comparing(StudentRef::matricNumber));
+        return out;
     }
 
     private void requireDepartmentView(CurrentUser cu, DepartmentRef dept) {
