@@ -137,7 +137,12 @@ fixes a score above 70 and decides a missing student)) and `ResultsJourneyTest` 
 score marked absent, submit and lock, the HOD's return and the resubmission, returns by the dean, the director and Senate, holds (a fee hold refused),
 publishing scheduled, cancelled and run by the job, Adeola's GPA 3.28 / CGPA 3.50 with STA 201 carried over into registration, the statement and its
 public check, probation, a diploma student who qualifies to graduate, the portal rejecting a course and a matric number until fixed, a declined change
-and the CSC 203 change to GPA 3.44 / CGPA 3.56 noted by Senate, the audit trail, new weights refused once scores exist).
+and the CSC 203 change to GPA 3.44 / CGPA 3.56 noted by Senate, the audit trail, new weights refused once scores exist). `CentresJourneyTest` (B7: Akure's dashboard with today's
+tutorial and the inactive count (activity from reporting-service, or a stand-in on :9314 when it is not running), messages to the
+inactive students and to one student by email and bell, two computers out of service and one back (30 → 28 → 29), check-in by rotating
+QR and typed code with expired, not-on-the-list and closed refusals, an offline batch sent twice, "some not marked", a correction, a
+tutorial moved and cancelled, a profile change approved and one declined, the director messaging a lecturer with the HOD copied, and
+management reading and downloading but changing nothing).
 
 Load test for exam-service (papers and submissions under 500 candidates with 30% offline bursts, no build step):
 `java scripts/load/ExamLoad.java --gateway http://localhost:9300 --host <university host> --exam <published CBT exam id> --candidates 500 --offline 0.3`
