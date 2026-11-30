@@ -20,7 +20,7 @@ public interface ForumRepository extends JpaRepository<Forum, UUID> {
 
     @Query("""
             select x from Forum x where x.semesterId = :semesterId
-              and (:q is null or lower(x.courseCode) like :q or lower(x.courseTitle) like :q)
+              and (lower(x.courseCode) like :q or lower(x.courseTitle) like :q)
             order by x.courseCode""")
     Page<Forum> inSemester(UUID semesterId, String q, Pageable page);
 }

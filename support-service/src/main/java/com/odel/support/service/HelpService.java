@@ -114,9 +114,9 @@ public class HelpService {
     @Transactional(readOnly = true)
     public PageResponse<ArticleRow> manage(Caller caller, String status, String q, int page, int size) {
         requireReader(caller);
-        Article.Status wanted = null;
+        String wanted = "";
         if (status != null && !status.isBlank()) {
-            wanted = parseStatus(status);
+            wanted = parseStatus(status).name();
         }
         Page<Article> found = articles.manage(wanted, TicketQueries.like(q), TicketQueries.pageRequest(page, size));
         Map<UUID, Helpful> counts = helpfulCounts(found.getContent());

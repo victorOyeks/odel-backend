@@ -102,12 +102,8 @@ public class TicketQueries {
         if (filter.mine()) {
             assignee = caller.userId();
         }
-        Instant dueBefore = null;
-        if (filter.overdue()) {
-            dueBefore = now;
-        }
-        String category = blankToNull(filter.category());
-        Page<Ticket> found = tickets.queue(levels, statuses, allCentres, centres, category, assignee, dueBefore, like(filter.q()),
+        String category = categoryCode(filter.category());
+        Page<Ticket> found = tickets.queue(levels, statuses, allCentres, centres, category, assignee, filter.overdue(), now, like(filter.q()),
                 pageRequest(filter.page(), filter.size()));
         List<TicketRow> items = new ArrayList<>();
         for (Ticket ticket : found.getContent()) {
@@ -188,9 +184,6 @@ public class TicketQueries {
             statusNames[i] = statuses.get(i).name();
         }
         String search = like(q);
-        if (search == null) {
-            search = "%";
-        }
         PageRequest request = pageRequest(page, size);
         List<Ticket> found = jdbc.query("""
                 select * from tickets where level = 'PROVIDER' and status = any (?)
@@ -284,17 +277,18 @@ public class TicketQueries {
         return PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)));
     }
 
-    /** "%text%" in lower case for a LIKE, or null for no search. */
+    /** "%text%" in lower case for a LIKE; "%" (everything) for no search. */
     static String like(String q) {
         if (q == null || q.isBlank()) {
-            return null;
+            return "%";
         }
         return "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
     }
 
-    private static String blankToNull(String text) {
+    /** The category code in capitals, or "" for every category. */
+    private static String categoryCode(String text) {
         if (text == null || text.isBlank()) {
-            return null;
+            return "";
         }
         return text.trim().toUpperCase(Locale.ROOT);
     }

@@ -27,7 +27,7 @@ public interface ForumThreadRepository extends JpaRepository<ForumThread, UUID> 
               and (:filter <> 'MINE' or x.authorId = :userId)
               and (:filter <> 'REPORTED' or exists (select r.id from ForumReport r, ForumPost p
                     where r.postId = p.id and p.threadId = x.id and r.status = com.odel.support.entity.ForumReport.Status.OPEN))
-              and (:q is null or lower(x.title) like :q)
+              and lower(x.title) like :q
             order by x.pinned desc, x.lastPostAt desc""")
     Page<ForumThread> list(UUID forumId, boolean withHidden, String filter, UUID userId, String q, Pageable page);
 

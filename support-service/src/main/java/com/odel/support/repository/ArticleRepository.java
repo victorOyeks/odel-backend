@@ -15,8 +15,8 @@ public interface ArticleRepository extends JpaRepository<Article, UUID> {
     Optional<Article> findInTenant(UUID id);
 
     @Query("""
-            select x from Article x where (:status is null or x.status = :status)
-              and (:q is null or lower(x.title) like :q or lower(x.searchWords) like :q)
+            select x from Article x where (:status = '' or cast(x.status as String) = :status)
+              and (lower(x.title) like :q or lower(x.searchWords) like :q)
             order by x.updatedAt desc""")
-    Page<Article> manage(Article.Status status, String q, Pageable page);
+    Page<Article> manage(String status, String q, Pageable page);
 }

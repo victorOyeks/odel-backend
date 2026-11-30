@@ -24,20 +24,21 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
     long countRaisedBy(UUID userId, Collection<Ticket.Status> statuses);
 
     /**
-     * The staff queue. centres: null for every centre; levels and statuses as chosen; q matches number, subject or name;
-     * assignee: only tickets assigned to that person; dueBefore: only those whose clock ran out by then.
+     * The staff queue. allCentres: every centre; levels and statuses as chosen; q ("%" for all) matches number, subject or name;
+     * category "" for all;
+     * assignee: only tickets assigned to that person; overdueOnly: only those whose clock ran out by now.
      */
     @Query("""
             select x from Ticket x
             where x.level in :levels and x.status in :statuses
               and (:allCentres = true or x.centreId in :centres)
-              and (:category is null or x.category = :category)
+              and (:category = '' or x.category = :category)
               and (:assignee is null or x.assignedToId = :assignee)
-              and (:dueBefore is null or (x.status = com.odel.support.entity.Ticket.Status.OPEN and x.dueAt <= :dueBefore))
-              and (:q is null or lower(x.subject) like :q or lower(x.raisedByName) like :q or concat('tk-', cast(x.number as String)) like :q)
+              and (:overdueOnly = false or (x.status = com.odel.support.entity.Ticket.Status.OPEN and x.dueAt <= :now))
+              and (lower(x.subject) like :q or lower(x.raisedByName) like :q or concat('tk-', cast(x.number as String)) like :q)
             order by x.dueAt asc""")
     Page<Ticket> queue(Collection<Ticket.Level> levels, Collection<Ticket.Status> statuses, boolean allCentres, Collection<UUID> centres,
-                       String category, UUID assignee, Instant dueBefore, String q, Pageable page);
+                       String category, UUID assignee, boolean overdueOnly, Instant now, String q, Pageable page);
 
     /** Counts for the queue chips, by status, for the same levels and centres. */
     @Query("""
