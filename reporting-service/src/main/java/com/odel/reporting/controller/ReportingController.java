@@ -21,7 +21,11 @@ public class ReportingController {
     private final ReportService reports;
     private final ControlService control;
 
-    public ReportingController(DashboardService dashboards, ListService lists, ReportService reports, ControlService control) {
+    private final com.odel.reporting.service.NucPackService packs;
+
+    public ReportingController(DashboardService dashboards, ListService lists, ReportService reports, ControlService control,
+                               com.odel.reporting.service.NucPackService packs) {
+        this.packs = packs;
         this.dashboards = dashboards;
         this.lists = lists;
         this.reports = reports;
@@ -138,6 +142,25 @@ public class ReportingController {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(f.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(f.fileName()).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store").body(f.bytes());
+    }
+
+    // ---- B10 NUC report pack (RP-04, RP-06)
+    /** Builds the pack now and downloads it (a zip of PDFs and Excel files); it is kept under Past packs. */
+    @PostMapping("/nuc-packs")
+    public ResponseEntity<byte[]> buildPack(CurrentUserArg.Holder cu) {
+        return file(packs.build(cu.user()));
+    }
+
+    @GetMapping("/nuc-packs")
+    public com.odel.common.PageResponse<com.odel.reporting.service.NucPackService.Pack> pastPacks(CurrentUserArg.Holder cu,
+                                                                                                @RequestParam(defaultValue = "0") int page,
+                                                                                                @RequestParam(defaultValue = "25") int size) {
+        return packs.list(cu.user(), page, size);
+    }
+
+    @GetMapping("/nuc-packs/{id}/download")
+    public ResponseEntity<byte[]> downloadPack(CurrentUserArg.Holder cu, @PathVariable UUID id) {
+        return file(packs.download(cu.user(), id));
     }
 
     // ---- freshness and settings

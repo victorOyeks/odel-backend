@@ -10,8 +10,10 @@ import java.time.Duration;
  */
 @ConfigurationProperties("odel.reporting")
 public record ReportingProperties(String registrationUrl, String contentUrl, String liveUrl, String resultsUrl, String centreUrl, boolean jobsEnabled,
-                                  Duration refreshEvery, String nightlyCron, Duration manualRefreshGap, boolean devEndpoints) {
+                                  Duration refreshEvery, String nightlyCron, Duration manualRefreshGap, boolean devEndpoints, String assessmentUrl) {
     public ReportingProperties {
+        // B10: where assessment-service (B8) answers the assessment-completion hook.
+        if (assessmentUrl == null || assessmentUrl.isBlank()) assessmentUrl = "http://127.0.0.1:9316";
         if (registrationUrl == null || registrationUrl.isBlank()) registrationUrl = "http://127.0.0.1:9307";
         if (contentUrl == null || contentUrl.isBlank()) contentUrl = "http://127.0.0.1:9308";
         if (liveUrl == null || liveUrl.isBlank()) liveUrl = "http://127.0.0.1:9309";

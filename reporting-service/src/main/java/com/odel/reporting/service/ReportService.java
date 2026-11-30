@@ -5,6 +5,8 @@ import com.odel.common.audit.AuditService;
 import com.odel.common.security.CurrentUser;
 import com.odel.common.tenancy.TenantContext;
 import com.odel.reporting.client.PeerClient;
+import com.odel.reporting.dto.PeerDtos.AssessmentCompletion;
+import com.odel.reporting.dto.PeerDtos.CompletionItem;
 import com.odel.reporting.dto.ViewDtos.*;
 import com.odel.reporting.entity.Snapshot.*;
 import com.odel.reporting.entity.StudentRow;
@@ -47,7 +49,8 @@ public class ReportService {
             new ReportType("ENROLMENT", "Enrolment", BY_STUDENT_GROUPS, STUDENT_FILTERS),
             new ReportType("ATTENDANCE", "Attendance", BY_STUDENT_GROUPS, STUDENT_FILTERS),
             new ReportType("FEES", "Fee status (paid or not)", BY_STUDENT_GROUPS, STUDENT_FILTERS),
-            new ReportType("RESULTS", "Results (pass rate)", List.of("CENTRE", "PROGRAMME", "COURSE"), List.of()),
+            new ReportType("RESULTS", "Results (pass rate)", List.of("CENTRE", "PROGRAMME", "COURSE"), List.of("centreId", "programmeId")),
+            new ReportType("ASSESSMENT_COMPLETION", "Assessment completion", BY_STUDENT_GROUPS, STUDENT_FILTERS),
             new ReportType("ENGAGEMENT", "Engagement", BY_STUDENT_GROUPS, STUDENT_FILTERS),
             new ReportType("STUDENTS", "Students list", List.of(), List.of("centreId", "programmeId", "level", "fee", "registered", "active", "inactive", "q")),
             new ReportType("CENTRES", "All centres", List.of(), List.of("status", "q")),
@@ -122,6 +125,7 @@ public class ReportService {
             case "CENTRES" -> centres(cu, p, semester);
             case "COURSES" -> courses(cu, p, semester);
             case "RESULTS" -> results(p);
+            case "ASSESSMENT_COMPLETION" -> assessmentCompletion(cu, p, semester);
             default -> grouped(cu, rt, p, semester);
         };
     }
@@ -259,24 +263,130 @@ public class ReportService {
         return new Table("COURSES", "Course readiness" + semester, cols, out, null, "course-readiness");
     }
 
+    /** Results (pass rate) by centre, programme or course, narrowed to one centre or one programme when asked (B10 filters). */
     Table results(Params p) {
-        ReportType rt = TYPES.stream().filter(x -> x.type().equals("RESULTS")).findFirst().orElseThrow();
-        String g = group(rt, p.groupBy());
-        Optional<StoreRepository.Stored> st = store.university();
-        String sem = st.map(x -> x.university().results() == null || x.university().results().semesterLabel() == null ? "" : " · " + x.university().results().semesterLabel())
-                .orElse("");
-        List<Column> cols = List.of(new Column("group", label(g)), new Column("students", "Students"), new Column("passRate", "Pass rate %"));
-        List<List<Object>> out = switch (g) {
-            case "CENTRE" -> store.centres().stream().sorted(Comparator.comparing(Centre::name))
-                    .map(c -> Arrays.<Object>asList(c.name(), c.students(), nz(c.passRate()))).toList();
-            case "PROGRAMME" -> store.programmes().stream().sorted(Comparator.comparing(Programme::name))
-                    .map(c -> Arrays.<Object>asList(c.name(), c.students(), nz(c.passRate()))).toList();
-            default -> store.courses().stream().sorted(Comparator.comparing(Course::code))
-                    .map(c -> Arrays.<Object>asList(c.code() + " · " + c.title(), c.students(), nz(c.passRate()))).toList();
-        };
-        Integer all = st.map(x -> x.university().results() == null ? null : x.university().results().passRate()).orElse(null);
-        return new Table("RESULTS", "Results by " + by(g) + sem, cols, out, Arrays.asList("All", st.map(x -> x.university().students()).orElse(0), nz(all)),
-                slug("results by " + by(g)));
+        ReportType type = typeNamed("RESULTS");
+        String g = group(type, p.groupBy());
+        Optional<StoreRepository.Stored> stored = store.university();
+        String semester = "";
+        if (stored.isPresent() && stored.get().university().results() != null && stored.get().university().results().semesterLabel() != null) {
+            semester = " · " + stored.get().university().results().semesterLabel();
+        }
+        List<Column> columns = List.of(new Column("group", label(g)), new Column("students", "Students"), new Column("passRate", "Pass rate %"));
+        List<List<Object>> rows = new ArrayList<>();
+        if (g.equals("CENTRE")) {
+            List<Centre> centres = new ArrayList<>(store.centres());
+            centres.sort(Comparator.comparing(Centre::name));
+            for (Centre centre : centres) {
+                if (p.centreId() != null && !p.centreId().equals(centre.id())) {
+                    continue;
+                }
+                rows.add(Arrays.asList(centre.name(), centre.students(), nz(centre.passRate())));
+            }
+        } else if (g.equals("PROGRAMME")) {
+            List<Programme> programmes = new ArrayList<>(store.programmes());
+            programmes.sort(Comparator.comparing(Programme::name));
+            for (Programme programme : programmes) {
+                if (p.programmeId() != null && !p.programmeId().equals(programme.id())) {
+                    continue;
+                }
+                rows.add(Arrays.asList(programme.name(), programme.students(), nz(programme.passRate())));
+            }
+        } else {
+            List<Course> courses = new ArrayList<>(store.courses());
+            courses.sort(Comparator.comparing(Course::code));
+            for (Course course : courses) {
+                rows.add(Arrays.asList(course.code() + " · " + course.title(), course.students(), nz(course.passRate())));
+            }
+        }
+        int students = stored.map(x -> x.university().students()).orElse(0);
+        Integer passRate = stored.map(x -> x.university().results() == null ? null : x.university().results().passRate()).orElse(null);
+        List<Object> totals = Arrays.asList("All", students, nz(passRate));
+        return new Table("RESULTS", "Results by " + by(g) + semester, columns, rows, totals, slug("results by " + by(g)));
+    }
+
+    /**
+     * B10 assessment completion by centre, programme or level: for each group, the students, those with coursework set, and the share of
+     * the set coursework they completed. The numbers come from assessment-service (B8) through PeerClient's hook; until it answers, the
+     * completion columns show "–" and the title says the report waits for quizzes and assignments.
+     */
+    Table assessmentCompletion(CurrentUser cu, Params p, String semester) {
+        ReportType type = typeNamed("ASSESSMENT_COMPLETION");
+        String g = group(type, p.groupBy());
+        List<StudentRow> students = store.allStudents(lists.studentQuery(cu, p.centreId(), p.programmeId(), p.level(), null, null, null, null, null, null, null, 0, 0));
+        Optional<AssessmentCompletion> data = Optional.empty();
+        UUID semesterId = store.university().map(x -> x.university().semester() == null ? null : x.university().semester().id()).orElse(null);
+        if (semesterId != null) {
+            data = peers.assessmentCompletion(semesterId);
+        }
+        Map<UUID, CompletionItem> byStudent = new HashMap<>();
+        if (data.isPresent()) {
+            for (CompletionItem item : data.get().items()) {
+                byStudent.put(item.studentId(), item);
+            }
+        }
+        Map<String, List<StudentRow>> groups = new TreeMap<>();
+        for (StudentRow student : students) {
+            groups.computeIfAbsent(groupName(g, student), key -> new ArrayList<>()).add(student);
+        }
+        List<Column> columns = List.of(new Column("group", label(g)), new Column("students", "Students"),
+                new Column("withCoursework", "With coursework set"), new Column("completed", "Completed %"), new Column("notStarted", "Not started"));
+        List<List<Object>> rows = new ArrayList<>();
+        for (Map.Entry<String, List<StudentRow>> group : groups.entrySet()) {
+            List<Object> row = new ArrayList<>();
+            row.add(group.getKey());
+            row.addAll(completionLine(group.getValue(), byStudent, data.isPresent()));
+            rows.add(row);
+        }
+        List<Object> totals = new ArrayList<>();
+        totals.add("All");
+        totals.addAll(completionLine(students, byStudent, data.isPresent()));
+        String waiting = data.isPresent() ? "" : " · waiting for quizzes and assignments";
+        String title = "Assessment completion by " + by(g) + semester + waiting;
+        return new Table("ASSESSMENT_COMPLETION", title, columns, rows, totals, slug("assessment completion by " + by(g)));
+    }
+
+    /** Students, with coursework set, completed % of what was set, not started; "–" for the last three until there is data. */
+    static List<Object> completionLine(List<StudentRow> students, Map<UUID, CompletionItem> byStudent, boolean haveData) {
+        if (!haveData) {
+            return Arrays.asList(students.size(), "–", "–", "–");
+        }
+        int withCoursework = 0;
+        int set = 0;
+        int done = 0;
+        int notStarted = 0;
+        for (StudentRow student : students) {
+            CompletionItem item = byStudent.get(student.studentId());
+            if (item == null || item.set() <= 0) {
+                continue;
+            }
+            withCoursework++;
+            set += item.set();
+            done += Math.min(item.done(), item.set());
+            if (item.done() <= 0) {
+                notStarted++;
+            }
+        }
+        return Arrays.asList(students.size(), withCoursework, nz(Aggregator.pct(done, set)), notStarted);
+    }
+
+    static String groupName(String g, StudentRow student) {
+        if (g.equals("CENTRE")) {
+            return student.centreName() == null ? "No centre" : student.centreName();
+        }
+        if (g.equals("PROGRAMME")) {
+            return student.programmeName() == null ? "No programme" : student.programmeName();
+        }
+        return student.level() == null ? "No level" : student.level() + " level";
+    }
+
+    static ReportType typeNamed(String name) {
+        for (ReportType type : TYPES) {
+            if (type.type().equals(name)) {
+                return type;
+            }
+        }
+        throw new IllegalStateException(name);
     }
 
     /** MG-01 "Download overview (PDF)": the overview's numbers on one page. */

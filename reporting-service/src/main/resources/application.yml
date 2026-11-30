@@ -29,6 +29,8 @@ odel:
     live-url: ${ODEL_LIVE_URL:http://127.0.0.1:9309}
     results-url: ${ODEL_RESULTS_URL:http://127.0.0.1:9312}
     centre-url: ${ODEL_CENTRE_URL:http://127.0.0.1:9313}
+    # B10: assessment completion comes from assessment-service (B8) once it answers /internal/assessments/completion.
+    assessment-url: ${ODEL_ASSESSMENT_URL:http://127.0.0.1:9316}
     # The store is refreshed every 15 minutes; inactivity is decided each night (Africa/Lagos).
     jobs-enabled: ${ODEL_REPORTING_JOBS:true}
     refresh-every: ${ODEL_REPORTING_REFRESH:PT15M}
