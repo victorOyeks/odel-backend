@@ -116,7 +116,9 @@ public class StudentExams {
     }
 
     List<Row> slipRows(UUID studentId, UUID semesterId) {
-        return rows(studentId, semesterId).stream().filter(r -> r.c().booked() && r.c().eligible() && r.c().getAttendance() == Candidate.Attendance.NONE).toList();
+        // An exam she is writing stays on the slip (sign-in marks her present): after a power cut or a move she signs in again with its code.
+        return rows(studentId, semesterId).stream().filter(r -> r.c().booked() && r.c().eligible() && (r.c().getAttendance() == Candidate.Attendance.NONE
+                || (r.a() != null && r.a().getStatus() == Attempt.Status.IN_PROGRESS))).toList();
     }
 
     void requireEligible(List<Row> rows, UUID studentId, UUID semesterId) {

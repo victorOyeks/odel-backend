@@ -173,7 +173,7 @@ candidates `PRESENT`/`ABSENT`; the sitting is `ENDED`.
  "notice":null | "Pay your 2026/2027 · 1st semester fee to get your exam slip and a seat.",
  "items":[{"slotId","candidateId","course":{"code","title"},"mode":"CBT","kind","date","label":"Mon 12 Apr · 9:00 – 10:30 am",
    "centre":"Akure Study Centre","room":"Room 1","seat":"A-14","seatLabel":"Seat A-14" | "Seat to follow",
-   "state":"SEAT_TO_FOLLOW|SEATED|SUBMITTED|ABSENT|NOT_ELIGIBLE|MOVED|UPCOMING_MAKEUP",
+   "state":"SEAT_TO_FOLLOW|SEATED|WRITING|SAT|SUBMITTED|ABSENT|NOT_ELIGIBLE|MOVED|UPCOMING_MAKEUP",
    "receiptCode":"CBT-8Q4K-2219","submittedLabel":"Submitted Mon 10:22 am","makeup":{"label":"Sat 24 Apr · 9:00 am"}|null,
    "next":true}],
  "slip":{"available":true,"reason":null}}
