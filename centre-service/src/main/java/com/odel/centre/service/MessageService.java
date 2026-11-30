@@ -233,8 +233,32 @@ public class MessageService {
         audit.record(new AuditService.Entry(TenantContext.require(), actor, "CENTRE_MESSAGE_SENT", "CENTRE_MESSAGE", m.getId(),
                 "\"" + m.getSubject() + "\" to " + m.getAudience() + (centre == null ? "" : " (" + centre.name() + ")"), null, Map.of("count", people.size())));
         Map<String, Object> out = view(m, rows, false);
-        out.put("message", "Message sent to " + (people.size() == 1 ? people.get(0).name() : people.size() + (people.get(0).kind() == MessageRecipient.Kind.STUDENT ? " students" : " people")));
+        out.put("message", sentMessage(people));
         return out;
+    }
+
+    /** "Message sent to 3 students"; for staff the names, the copy last ("Message sent to Dr Funmi Bello · copy to Prof. Kehinde Adeyemi"). */
+    static String sentMessage(List<Person> people) {
+        if (people.size() == 1) {
+            return "Message sent to " + people.get(0).name();
+        }
+        if (people.get(0).kind() == MessageRecipient.Kind.STUDENT) {
+            return "Message sent to " + people.size() + " students";
+        }
+        List<String> to = new ArrayList<>();
+        List<String> copies = new ArrayList<>();
+        for (Person person : people) {
+            if (person.copy()) {
+                copies.add(person.name());
+            } else {
+                to.add(person.name());
+            }
+        }
+        String text = "Message sent to " + String.join(", ", to);
+        if (!copies.isEmpty()) {
+            text = text + " · copy to " + String.join(", ", copies);
+        }
+        return text;
     }
 
     // ------------------------------------------------------------------ reading

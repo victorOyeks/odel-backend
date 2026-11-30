@@ -221,4 +221,12 @@ class AccessAndMessagesTest {
         assertThat(rs.get(1).get("error")).isEqualTo("Mailbox full");
         assertThat(((Map<?, ?>) d.get("from")).get("role")).isEqualTo("Centre coordinator");
     }
+
+    @Test
+    void theConfirmationNamesTheStaffAndTheCopy() {
+        MessageService.Person lecturer = new MessageService.Person(MessageRecipient.Kind.STAFF, UUID.randomUUID(), UUID.randomUUID(), "Dr Funmi Bello", "Dr Funmi Bello", null, "Lecturer", false, null);
+        MessageService.Person hod = new MessageService.Person(MessageRecipient.Kind.STAFF, UUID.randomUUID(), UUID.randomUUID(), "Prof. Kehinde Adeyemi", "Prof. Kehinde Adeyemi", null, "HOD", true, null);
+        assertThat(MessageService.sentMessage(List.of(lecturer, hod))).isEqualTo("Message sent to Dr Funmi Bello · copy to Prof. Kehinde Adeyemi");
+        assertThat(MessageService.sentMessage(List.of(lecturer))).isEqualTo("Message sent to Dr Funmi Bello");
+    }
 }
