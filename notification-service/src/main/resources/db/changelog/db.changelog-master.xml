@@ -22,4 +22,5 @@
     <include file="db/changelog/013-cbt-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/014-results-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/015-centre-templates.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/019-semester-close-templates.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>
