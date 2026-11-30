@@ -211,7 +211,7 @@ step. → the sheet / `{"returned":3,"message":"Returned to 3 lecturers"}`. The 
   `provisional:true` while the semester is not published (GPA and CGPA as they will be). HOD of the department, the dean of its faculty,
   director, admin, registry, management. `GET /results/broadsheet.csv?…` the same as a file; `GET /results/graduation.csv?semesterId=&departmentId=`
   (RS-09c "Export graduation list").
-- `GET /results/summary?semesterId=&facultyId=` (RS-12 departments of a faculty; without `facultyId`, RS-13 faculties) →
+- `GET /results/summary?semesterId=&facultyId=` (RS-12 departments of a faculty; without `facultyId`, RS-13 faculties, or for a dean her own faculty's departments) →
   `{"semester":{…},"groupBy":"FACULTY|DEPARTMENT","rows":[{"id","name","sheets":14,"approvedHere":14,"students":212,"passRate":88,"probation":7,
   "status":"SUBMITTED:FACULTY_BOARD","statusLabel":"With the faculty board"}],"totals":{…}}` (status = the least advanced sheet of the row; `approvedHere` = sheets past the caller's step).
 

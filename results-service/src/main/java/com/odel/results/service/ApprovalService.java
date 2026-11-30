@@ -515,9 +515,11 @@ public class ApprovalService {
     }
 
     @Transactional(readOnly = true)
-    public Summary summary(CurrentUser cu, UUID semesterId, UUID facultyId) {
+    public Summary summary(CurrentUser cu, UUID semesterId, UUID askedFaculty) {
         access.requireStaff(cu);
         Role role = cu.activeRole();
+        // A dean without a faculty asked for gets her own faculty's departments (RS-12), also when nothing waits at her step.
+        UUID facultyId = askedFaculty == null && role == Role.DEAN ? access.scopes(cu.userId(), Role.DEAN).stream().findFirst().orElse(null) : askedFaculty;
         SemesterItem sem = directory.require(semesterId);
         GradingInForce g = directory.grading(sem.sessionId());
         if (facultyId != null && !AccessService.SEE_ALL.contains(role) && !(role == Role.DEAN && access.scopes(cu.userId(), Role.DEAN).contains(facultyId))) {
