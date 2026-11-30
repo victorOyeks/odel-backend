@@ -83,6 +83,12 @@ spring:
           uri: http://${RESULTS_HOST:127.0.0.1}:9312
           predicates:
             - Path=/api/v1/results/**,/api/v1/dev/results/**,/api-docs/results
+        # B7 centres: the coordinator's centre (students, records, notes, exports), in-person sessions, registers and the check-in QR,
+        # profile change requests, messages, payments at the centre; the student's check-in (/api/v1/centre/me/**).
+        - id: centre-service
+          uri: http://${CENTRE_HOST:127.0.0.1}:9313
+          predicates:
+            - Path=/api/v1/centre/**,/api/v1/dev/centre/**,/api-docs/centre
         # B7 reporting: the store refreshed every 15 minutes, activity, the coordinator / director / management dashboards and reports.
         - id: reporting-service
           uri: http://${REPORTING_HOST:127.0.0.1}:9314
@@ -123,6 +129,8 @@ springdoc:
         url: /api-docs/cbt
       - name: results-service
         url: /api-docs/results
+      - name: centre-service
+        url: /api-docs/centre
       - name: reporting-service
         url: /api-docs/reporting
 

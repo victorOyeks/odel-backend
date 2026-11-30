@@ -23,7 +23,18 @@ public final class CbtDtos {
 
     public record CentreView(UUID id, String name, String code, boolean runsCbt, List<RoomView> rooms, int workingSeats, int students) {}
 
-    public record OutOfOrderIn(List<String> seats, String note) {}
+    /** The room's whole out-of-order set (CD-04b); {@code backBy} (optional, B7) is when the computers should be working again. */
+    public record OutOfOrderIn(List<String> seats, String note, LocalDate backBy) {
+        public OutOfOrderIn(List<String> seats, String note) {
+            this(seats, note, null);
+        }
+    }
+
+    /** CD-04d: the computer at a seat works again. */
+    public record BackInServiceIn(LocalDate fixedOn, String note) {}
+
+    /** CD-04g: a routine check, all working or some seats faulty. */
+    public record RoomCheckIn(LocalDate checkedOn, Boolean allWorking, List<String> faultySeats, String note) {}
 
     // ---- timetable
     public record ExamItem(UUID id, CourseRef course, UUID semesterId, String mode, Integer durationMinutes, String title, String status,

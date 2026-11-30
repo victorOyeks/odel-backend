@@ -12,4 +12,5 @@ create schema if not exists live;
 create schema if not exists exam;
 create schema if not exists cbt;
 create schema if not exists results;
+create schema if not exists centre;
 create schema if not exists reporting;

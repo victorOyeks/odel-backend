@@ -78,6 +78,8 @@ run sittings at your own centre." Read-only staff asking for a change → `403 r
 - `PUT /cbt/rooms/{roomId}/out-of-order` `{"seats":["A-27"],"note":"Monitor broken"}` (coordinator of the room's centre, ODeL admin)
   → the room. Seats must exist (`400` "A-41 is not a seat in Room 1 (A-01 to A-40)."). A seat already given to a candidate in a sitting
   not yet ended → `409 seat_in_use` "A-27 is given to Adeola Okafor for CSC 201. Move her first."
+- B7 (docs/api-b7-centres.md section 11): the PUT also takes `"backBy"` and keeps a fault per seat; `POST /cbt/rooms/{roomId}/seats/{seat}/back-in-service`
+  (CD-04d), `POST/GET /cbt/rooms/{roomId}/checks` (CD-04g), `GET /cbt/rooms/{roomId}/faults`, internal `GET /internal/cbt/centres/{centreId}/rooms`.
 
 ## 2. Timetable (exam officer · XO-07, XO-07b, XO-07c, XO-08, XO-08b, XO-08c, B24)
 
