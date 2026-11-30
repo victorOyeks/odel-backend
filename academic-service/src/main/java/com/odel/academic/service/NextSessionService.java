@@ -305,9 +305,10 @@ public class NextSessionService {
         if (summary.isEmpty() || summary.get().byRole() == null) {
             return label;
         }
-        long hods = summary.get().byRole().getOrDefault("HOD", 0L);
-        long deans = summary.get().byRole().getOrDefault("DEAN", 0L);
-        return hods + " heads of department and " + deans + " deans stay as they are: university roles are not tied to a session.";
+        int hods = summary.get().byRole().getOrDefault("HOD", 0L).intValue();
+        int deans = summary.get().byRole().getOrDefault("DEAN", 0L).intValue();
+        String people = CloseChecklist.plural(hods, "head of department", "heads of department") + " and " + CloseChecklist.plural(deans, "dean", "deans");
+        return people + " stay as they are: university roles are not tied to a session.";
     }
 
     // ---------------------------------------------------------------- step 3: promotion preview
