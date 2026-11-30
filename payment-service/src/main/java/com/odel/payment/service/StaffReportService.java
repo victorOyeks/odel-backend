@@ -87,7 +87,6 @@ public class StaffReportService {
     public Summary summary(UUID semesterId) {
         Semester sem = semester(semesterId);
         List<Line> lines = lines(sem);
-        Settings s = feeService.settings(TenantContext.require());
         long paid = 0, collected = 0, confirming = 0, reversed = 0, refundCount = 0, refundKobo = 0;
         Instant oldest = null;
         for (Line l : lines) {
@@ -107,7 +106,8 @@ public class StaffReportService {
             }
         }
         long notPaid = lines.size() - paid - confirming;
-        return new Summary(new SemesterRef(sem.id(), sem.label()), Money.naira(s.feeKobo()), Money.label(s.feeKobo()) + " per student",
+        long amountKobo = feeService.amountKobo(sem.id());
+        return new Summary(new SemesterRef(sem.id(), sem.label()), Money.naira(amountKobo), Money.label(amountKobo) + " per student",
                 new PaidCard(paid, Money.naira(collected), Money.label(collected) + " collected"), new ConfirmingCard(confirming, oldest),
                 new Count(notPaid), new RefundCard(refundCount, Money.naira(refundKobo), Money.label(refundKobo)), new Count(reversed), lines.size());
     }
