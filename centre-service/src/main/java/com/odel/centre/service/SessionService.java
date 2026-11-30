@@ -35,9 +35,11 @@ public class SessionService {
     private final AuditService audit;
     private final CentreProperties props;
     private final Clock clock;
+    private final TimetableService timetable;
 
     public SessionService(SessionRepository sessions, SessionStudentRepository students, PeerClient peers, Directory directory, Notifier notifier,
-                          AuditService audit, CentreProperties props, Clock clock) {
+                          AuditService audit, CentreProperties props, Clock clock, TimetableService timetable) {
+        this.timetable = timetable;
         this.sessions = sessions;
         this.students = students;
         this.peers = peers;
@@ -185,11 +187,10 @@ public class SessionService {
         if (!f.isEmpty()) throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Check the highlighted fields.", f);
         Instant startsAt = Labels.at(in.date(), start), endsAt = Labels.at(in.date(), end);
         if (room != null) {
-            for (CentreSession other : sessions.roomBusy(room.id(), startsAt, endsAt)) {
-                if (other.getId().equals(s.getId())) continue;
-                throw new ApiException(HttpStatus.CONFLICT, "room_busy", room.name() + " has " + other.displayTitle() + " at that time ("
-                        + Labels.when(other.getStartsAt(), other.getEndsAt()) + "). Choose another room or time.");
-            }
+            // B10: the room's sessions and bookings (and whether it is out of use), the same check as a room booking.
+            List<Instant[]> times = new ArrayList<>();
+            times.add(new Instant[]{startsAt, endsAt});
+            timetable.requireFree(centre, room, times, s.getId(), null);
         }
         s.setKind(kind);
         s.setCourseId(course.id());

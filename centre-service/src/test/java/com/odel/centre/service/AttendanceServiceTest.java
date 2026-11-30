@@ -106,7 +106,7 @@ class AttendanceServiceTest {
         when(refusals.forSession(any())).thenAnswer(i -> List.copyOf(refusalRows));
         when(corrections.forSession(any())).thenReturn(List.of());
         Directory directory = new Directory(peers);
-        SessionService ss = new SessionService(sessions, list, peers, directory, mock(Notifier.class), audit, props, clock);
+        SessionService ss = new SessionService(sessions, list, peers, directory, mock(Notifier.class), audit, props, clock, mock(TimetableService.class));
         service = new AttendanceService(sessions, list, corrections, batches, refusals, ss, directory, peers, audit, props, clock);
         when(peers.classList(any(), any())).thenReturn(List.of());
     }
