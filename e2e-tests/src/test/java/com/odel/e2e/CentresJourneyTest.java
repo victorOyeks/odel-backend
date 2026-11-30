@@ -206,6 +206,29 @@ class CentresJourneyTest {
         return m;
     }
 
+    /** reporting-service's night run (dev endpoint) as if at {@code at}; waits while another refresh of the university is running. */
+    void nightRun(Instant at) throws InterruptedException {
+        Map<String, Object> in = Map.of("nightly", true, "at", at.toString());
+        long until = System.currentTimeMillis() + 60_000;
+        Browser.Res r = ngoziB.post("/api/v1/dev/reporting/refresh", in);
+        while (r.status() == 409 && System.currentTimeMillis() < until) {
+            Thread.sleep(500);
+            r = ngoziB.post("/api/v1/dev/reporting/refresh", in);
+        }
+        ok(r, 200);
+    }
+
+    /** centre-service keeps reporting's activity for up to a minute: waits until Akure's inactive list is (or is no longer) filled. */
+    boolean awaitInactive(boolean any) throws Exception {
+        long until = System.currentTimeMillis() + 75_000;
+        while (true) {
+            boolean has = ok(adeB.get("/api/v1/centre/centres/" + akure + "/students?activity=INACTIVE"), 200).path("items").size() > 0;
+            if (has == any) return true;
+            if (System.currentTimeMillis() > until) return false;
+            Thread.sleep(2_000);
+        }
+    }
+
     /** The reporting-service interface (docs/api-b7-centres.md section 12), answered from {@link #activity}. */
     void startReportingStub() {
         try {
@@ -410,6 +433,17 @@ class CentresJourneyTest {
     void mrsAdeMessagesTheInactiveStudentsAndAdeolaAlone() throws Exception {
         Map<String, Object> filter = new LinkedHashMap<>();
         filter.put("activity", "INACTIVE");
+        // With reporting-service itself running, its night run "as if" 15 days from now makes Akure's students inactive (put back below).
+        if (reportingStub == null) {
+            // The 15-minute refresh (at the real time) can undo the time-travelled night run before centre-service's minute-long cache
+            // lets it through: run it again then.
+            boolean seen = false;
+            for (int i = 0; i < 3 && !seen; i++) {
+                nightRun(Instant.now().plus(Duration.ofDays(15)));
+                seen = awaitInactive(true);
+            }
+            assertThat(seen).as("inactive students after the night run").isTrue();
+        }
         JsonNode m = ok(adeB.post("/api/v1/centre/centres/" + akure + "/messages", Map.of("to", Map.of("filter", filter),
                 "subject", "We miss you at Akure", "body", "Come to Saturday's MTH 211 revision in Hall B. Call 0803 412 7712 if you need help.")), 201);
         if (reportingStub != null) {
@@ -422,6 +456,13 @@ class CentresJourneyTest {
             assertThat(bell(students.get("dayo"), "We miss you at Akure")).isTrue();
             assertThat(bell(students.get("funke"), "We miss you at Akure")).isTrue();
             assertThat(bell(students.get("adeola"), "We miss you at Akure")).isFalse();
+        }
+        else {
+            assertThat(m.get("count").asInt()).isPositive();
+            assertThat(mail(email.get("dayo"), "We miss you at Akure", 30)).as("Dayo's email").isNotNull();
+            assertThat(bell(students.get("dayo"), "We miss you at Akure")).isTrue();
+            nightRun(Instant.now());
+            awaitInactive(false);
         }
         assertThat(m.get("from").get("role").asText()).isEqualTo("Centre coordinator");
 
