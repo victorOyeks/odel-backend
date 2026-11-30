@@ -1,8 +1,8 @@
 --liquibase formatted sql
 
 --changeset odel:003-semester-fees
--- B11: each semester's own platform fee, set by the ODeL director when the semester is opened (defaults to the previous one).
--- No row = the university's fee from fee_settings. Fees nobody has started paying follow a changed amount.
+-- B11: a snapshot of the university's platform fee (set by the provider) taken when a semester is opened or a session started,
+-- for the record. It never changes what a student pays: the fee always comes from fee_settings.
 create table semester_fees (
     tenant_id   uuid         not null,
     semester_id uuid         not null,
