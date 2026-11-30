@@ -9,8 +9,8 @@ ENV_FILE=$ROOT/.env.dev
 DB_NAME=${DB_NAME:-odel}
 DB_USER=${DB_USER:-odel_user}
 DEPLOY_USER=${DEPLOY_USER:-$USER}
-SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service cbt-service results-service centre-service reporting-service assessment-service)
-SCHEMAS=(app identity tenant notification academic student payment registration content live exam cbt results centre reporting assessment)
+SERVICES=(api-gateway identity-service tenant-service notification-service academic-service student-service payment-service registration-service content-service live-service exam-service cbt-service results-service centre-service reporting-service assessment-service support-service)
+SCHEMAS=(app identity tenant notification academic student payment registration content live exam cbt results centre reporting assessment support)
 DOMAINS=(odel-dev.oyeksglobal.com odel-console-dev.oyeksglobal.com odel-api-dev.oyeksglobal.com)
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 

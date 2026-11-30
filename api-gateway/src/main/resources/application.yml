@@ -106,6 +106,11 @@ spring:
           uri: http://${ASSESSMENT_HOST:127.0.0.1}:9316
           predicates:
             - Path=/api/v1/assessments,/api/v1/assessments/**,/api/v1/dev/assessments/**,/api-docs/assessment
+        # B9 support and community: tickets, the help centre, course forums, facilitator groups (/api/v1/support/platform/** on the console).
+        - id: support-service
+          uri: http://${SUPPORT_HOST:127.0.0.1}:9317
+          predicates:
+            - Path=/api/v1/support/**,/api/v1/dev/support/**,/api-docs/support
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -147,6 +152,8 @@ springdoc:
         url: /api-docs/reporting
       - name: assessment-service
         url: /api-docs/assessment
+      - name: support-service
+        url: /api-docs/support
 
 management:
   endpoints:

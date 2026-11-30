@@ -34,7 +34,7 @@ public class TeachingService {
      */
     @Transactional(readOnly = true)
     public Teaching teaching(UUID sessionId, UUID userId) {
-        AcademicSession session = sessionOrCurrent(sessionId);
+        AcademicSession session = sessionFor(sessionId);
         if (session == null) {
             return new Teaching(null, List.of());
         }
@@ -43,15 +43,16 @@ public class TeachingService {
         for (Course course : courses.sorted()) {
             List<StaffAssignment> staff = staffByCourse.getOrDefault(course.getId(), List.of());
             TaughtCourse taught = taughtCourse(course, staff);
-            boolean teachesIt = userId == null || userId.equals(taught.lecturerId()) || taught.facilitatorIds().contains(userId);
-            if (teachesIt) {
-                out.add(taught);
+            // With userId, only what that person lectures or facilitates (content-service).
+            if (userId != null && !userId.equals(taught.lecturerId()) && !taught.facilitatorIds().contains(userId)) {
+                continue;
             }
+            out.add(taught);
         }
         return new Teaching(new SessionRef(session.getId(), session.getName()), out);
     }
 
-    private AcademicSession sessionOrCurrent(UUID sessionId) {
+    private AcademicSession sessionFor(UUID sessionId) {
         if (sessionId != null) {
             return sessions.findById(sessionId).orElseThrow(ApiException::notFound);
         }
@@ -65,16 +66,17 @@ public class TeachingService {
             if (assignment.getCourseId() == null || assignment.getKind() == StaffAssignment.Kind.COORDINATOR) {
                 continue;
             }
-            byCourse.computeIfAbsent(assignment.getCourseId(), courseId -> new ArrayList<>()).add(assignment);
+            byCourse.computeIfAbsent(assignment.getCourseId(), key -> new ArrayList<>()).add(assignment);
         }
         return byCourse;
     }
 
-    private TaughtCourse taughtCourse(Course course, List<StaffAssignment> staff) {
+    /** One course with its lecturer, facilitators (each with the centre they look after) and exam officer. */
+    static TaughtCourse taughtCourse(Course course, List<StaffAssignment> staff) {
         UUID lecturerId = null;
         UUID examOfficerId = null;
         List<UUID> facilitatorIds = new ArrayList<>();
-        List<CentreFacilitator> facilitators = new ArrayList<>();
+        List<Facilitator> facilitators = new ArrayList<>();
         for (StaffAssignment assignment : staff) {
             if (assignment.getKind() == StaffAssignment.Kind.LECTURER && lecturerId == null) {
                 lecturerId = assignment.getUserId();
@@ -86,7 +88,7 @@ public class TeachingService {
                 if (!facilitatorIds.contains(assignment.getUserId())) {
                     facilitatorIds.add(assignment.getUserId());
                 }
-                facilitators.add(new CentreFacilitator(assignment.getCentreId(), assignment.getUserId()));
+                facilitators.add(new Facilitator(assignment.getUserId(), assignment.getCentreId()));
             }
         }
         CourseRef ref = new CourseRef(course.getId(), course.getCode(), course.getTitle(), course.getUnits(), course.getLevel(), course.getSemester());

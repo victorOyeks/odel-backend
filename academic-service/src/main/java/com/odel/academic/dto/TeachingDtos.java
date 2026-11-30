@@ -9,20 +9,18 @@ public final class TeachingDtos {
 
     public record CourseRef(UUID id, String code, String title, int units, int level, int semester) {}
 
-    /** A facilitator and the centre whose students he looks after for this course (B8 marking groups). */
-    public record CentreFacilitator(UUID centreId, UUID userId) {}
-
     /**
      * examOfficerId: the course's exam officer in Staffing (B5 exam-service), null when none is named.
-     * facilitators: who facilitates the course at which centre (B8 assessment-service: who marks each group).
+     * facilitators: each facilitator with the centre they look after (B9 facilitator groups); facilitatorIds stays for older readers.
      */
     public record TaughtCourse(
             CourseRef course,
             UUID lecturerId,
             List<UUID> facilitatorIds,
             UUID examOfficerId,
-            List<CentreFacilitator> facilitators
-    ) {}
+            List<Facilitator> facilitators) {}
+
+    public record Facilitator(UUID userId, UUID centreId) {}
 
     public record SessionRef(UUID id, String name) {}
 

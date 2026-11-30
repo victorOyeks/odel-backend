@@ -17,6 +17,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `live-service` | 9309 | Live classes: the lecturer's Google connection, classes scheduled once or weekly with a Google Meet link (or a pasted Teams/Zoom/other link) behind a `MeetingProvider` with a fake for local work, clash check, reminders 24 h and 30 min before, Join from 10 minutes before, move/cancel told at once, attendance from Meet's participant report or the meeting's participant CSV matched by the matric number in the name, Meet recordings copied from Drive to Bunny into the course week (schema `live`) |
 | `exam-service` | 9310 | Exams: a question bank per course (topics, difficulty, single / several answers / true-false / theory with a marking guide, review, CSV or Excel import with a row report, the lock before the exam), exams per course and semester (CBT draw rules by topic and difficulty, a different paper per student drawn from a frozen snapshot, preview, publish; paper exams with a sealed question paper), objective answers marked on submission, theory marked anonymously by the lecturer, paper scores uploaded or typed with a row report, results per student for B6; papers and submissions for cbt-service (schema `exam`) |
 | `cbt-service` | 9311 | CBT and the exam timetable: slots by centre, room and time within working computers (centres with "Runs CBT"), carry-over clash check and special slots, eligibility (registered and fee paid), seats and exam slips with a slip code (kept only as a keyed hash), the exam hall (sign-in at the seat by matric number and slip code, the paper cached in the browser, answers synced by sequence number so nothing is lost or counted twice, the server's clock), the exam-day console for invigilators and coordinators, absentees and make-ups; hands finished attempts to exam-service for marking (schema `cbt`) |
+| `support-service` | 9317 | Support and community (B9): help tickets that go from the centre coordinator to the ODeL office to the platform team, 48 hours at each level and moved up on their own by a job, a conversation with files and staff-only notes, reopening within 7 days, a rating on close; the help centre (articles with Postgres full-text search, "was this helpful", searches with no answer); course forums with pinned and locked threads, reports and moderation; the facilitator's groups with the inactive students and one-click messages through centre-service (schema `support`) |
 | `reporting-service` | 9314 | Reporting: one store per university refreshed every 15 minutes from the other services' internal APIs (students, registrations, fees paid or not, sign-ins, content progress, live attendance, tutorial check-ins, structure, staffing, results); each student's last activity, inactivity decided nightly (14 days, per university), attendance %; the coordinator, director and management dashboards where every number opens its list; course readiness; reports with a preview and an Excel or PDF download; the activity interface centre-service reads (schema `reporting`) |
 | `results-service` | 9312 | Results: a score sheet per course and semester (exam scores from exam-service, coursework typed or uploaded until B8), missing scores flagged never zero, totals, grades, GPA and CGPA from each programme's grading rules (read from academic-service, frozen on submission), the approval chain (HOD → faculty board → ODeL director → Senate, configurable; a return always goes to the lecturer), changes after submission (HOD, then the director's sign-off, then Senate notes it), publishing now or scheduled with holds for a conduct case or the university's request (never fees), statements with a verification code, carry-overs to registration, the university portal behind a `PortalGateway` (fake or CSV) with a log per record and retry, the student's results, CGPA history and progress (schema `results`) |
 | `centre-service` | 9313 | Study centres (B7): the coordinator's students with registration, fee and activity status (activity from reporting-service), search, filters and paging, a student's record and notes, Excel and PDF exports, in-person sessions (tutorials and paper exams) with a register (present, late, absent, the "some not marked" question, offline batches sent later, corrections with a reason) or a check-in QR that changes every 20 seconds (only listed students, once each, late after a set minute; a typed 6-character code without a camera), centre profile change requests approved by the ODeL office, messages by email and bell to students and (director) to lecturers, HODs and coordinators with delivery per recipient, payments at the centre read-only (schema `centre`) |
@@ -112,6 +113,11 @@ a matric number not in the `AA/AAA/00/0000` format, and the courses `PUT /api/v1
 can be shown) or `csv` (no push: a portal file per batch). `POST /api/v1/dev/results/jobs/run {"now":"…"}` runs scheduled publishing (as if at that
 time) and the portal retry now. Anyone checks a statement at `GET /api/v1/public/results/verify/{code}` on the university's host.
 
+Support (B9): support-service routes tickets by the student's centre (academic staffing) and runs the 48-hour clock every 5 minutes
+(`ODEL_SUPPORT_JOB_INTERVAL`); in the dev profile `POST /api/v1/dev/support/tickets/{id}/age {"hours":49}` and `POST /api/v1/dev/support/sla/run`
+let the clock run out at once. The facilitator's messages are sent by centre-service (`ODEL_CENTRE_URL`), activity comes from reporting-service.
+Notification settings and the template editor live in notification-service. Contract: `docs/api-b9-support.md`.
+
 Reporting (B7) has no outside provider: reporting-service reads the other services every 15 minutes (`ODEL_REPORTING_REFRESH`, PT15M) and decides
 inactivity each night (`ODEL_REPORTING_NIGHTLY`, 02:00 Africa/Lagos); `ODEL_REPORTING_JOBS=false` stops both. Tutorial check-ins come from
 centre-service (`ODEL_CENTRE_URL`, :9313; while it is not running they count as none). In the dev profile `POST /api/v1/dev/reporting/refresh
@@ -160,6 +166,12 @@ registrations frozen, everyone told; the 2nd semester opened with its fee; carry
 registration; the next session refused while the 2nd semester is open; dates, copy review, promotion preview (promoted, probation, graduate),
 start, undo within 24 hours and refused after; the graduate cannot register but downloads his statement; Adeola registers at 300L with her
 carry-over locked in; another university's ids refused).
+management reading and downloading but changing nothing). `SupportJourneyTest` (B9: a help search with no answer, Adeola's ticket to
+Mrs Ade and a ticket at a centre with no coordinator straight to the ODeL office, a coordinator answering within the 48 hours, moved up by hand
+and then by the clock job to the platform team with everyone told, a question that pauses the clock, fixed, closed with a rating, reopened
+within 7 days and refused after, the CSC 201 forum with a reply, a report and a hidden post, the facilitator messaging his inactive students
+through centre-service, a template edited with a preview and an unknown placeholder refused, forum reply emails turned off, and another
+university's ids refused).
 
 Load test for exam-service (papers and submissions under 500 candidates with 30% offline bursts, no build step):
 `java scripts/load/ExamLoad.java --gateway http://localhost:9300 --host <university host> --exam <published CBT exam id> --candidates 500 --offline 0.3`
@@ -180,7 +192,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, centre, reporting, assessment, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, centre, reporting, assessment, support, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |

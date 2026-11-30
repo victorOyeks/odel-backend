@@ -331,6 +331,12 @@ as before (`GET /cbt/centres` `workingSeats`).
   out; at most 50,000 rows per call, oldest first — call again with the last `at`). `ABSENT` rows are included, "not marked" students are
   not; `LATE` counts as attended. reporting-service treats a 404 or 503 from here as "no check-ins".
 
+### centre-service serves (to support-service, B9)
+- `POST /internal/centre/centres/{centreId}/messages` `{"studentIds","subject","body","sender":{"userId","name","role":"FACILITATOR"}}` → `201`
+  Message: a facilitator's message to his group, sent and kept exactly as section 8 (same checks, `centre.message`, audited
+  `CENTRE_MESSAGE_SENT`). It shows in the centre's message list. `GET /internal/centre/messages/{id}` → Message with recipients.
+  See `docs/api-b9-support.md`.
+
 ### centre-service reads (from reporting-service, `ODEL_REPORTING_URL`, default `http://127.0.0.1:9314`)
 - `GET /internal/reporting/activity/students?centreId=&ids=` → `{"items":[{"studentId","lastActiveAt":"…|null","inactive":true,
   "daysInactive":16,"attendancePercent":67|null}],"computedAt":"…"}`. With `ids` omitted: every student of the centre.

@@ -25,4 +25,7 @@
     <include file="db/changelog/016-assessment-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/018-operations-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/019-semester-close-templates.sql" relativeToChangelogFile="false"/>
+    <!-- 016 is B8's (assessments); B9 starts at 017. -->
+    <include file="db/changelog/017-support-templates.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/018-preferences.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>
