@@ -58,4 +58,11 @@ public final class MiscDtos {
     public record JobsIn(Instant now) {}
 
     public record JobsRun(int published, int retried, Map<String, Object> extra) {}
+
+    /** reporting-service (B7): where each course's sheet stands, and pass counts of published sheets per centre × programme × course. */
+    public record OverviewSheet(UUID courseId, String courseCode, UUID departmentId, UUID facultyId, String status, String stepKind) {}
+
+    public record Outcome(UUID centreId, UUID programmeId, UUID courseId, int graded, int passed) {}
+
+    public record Overview(UUID semesterId, String sessionName, Integer semesterNumber, List<OverviewSheet> sheets, List<Outcome> outcomes) {}
 }
