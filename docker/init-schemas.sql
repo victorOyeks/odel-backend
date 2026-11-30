@@ -14,3 +14,4 @@ create schema if not exists cbt;
 create schema if not exists results;
 create schema if not exists centre;
 create schema if not exists reporting;
+create schema if not exists support;

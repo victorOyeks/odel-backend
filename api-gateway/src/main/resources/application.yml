@@ -94,6 +94,11 @@ spring:
           uri: http://${REPORTING_HOST:127.0.0.1}:9314
           predicates:
             - Path=/api/v1/reporting/**,/api/v1/dev/reporting/**,/api-docs/reporting
+        # B9 support and community: tickets, the help centre, course forums, facilitator groups (/api/v1/support/platform/** on the console).
+        - id: support-service
+          uri: http://${SUPPORT_HOST:127.0.0.1}:9317
+          predicates:
+            - Path=/api/v1/support/**,/api/v1/dev/support/**,/api-docs/support
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -133,6 +138,8 @@ springdoc:
         url: /api-docs/centre
       - name: reporting-service
         url: /api-docs/reporting
+      - name: support-service
+        url: /api-docs/support
 
 management:
   endpoints:
