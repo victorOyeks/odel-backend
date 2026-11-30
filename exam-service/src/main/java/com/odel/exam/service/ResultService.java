@@ -71,7 +71,9 @@ public class ResultService {
         }
         double theory = Marker.bestOf(marks, e.getTheoryAnswerCount());
         r.setObjective(sub.getObjectiveScore());
-        r.setTheory(ta.isEmpty() ? (e.getTheoryAnswerCount() > 0 ? 0.0 : null) : theory);
+        // Boxed on purpose: a ternary mixing Double and double unboxes, and null (no theory section) would throw.
+        Double theoryMark = ta.isEmpty() ? (e.getTheoryAnswerCount() > 0 ? Double.valueOf(0.0) : null) : Double.valueOf(theory);
+        r.setTheory(theoryMark);
         r.setScore(sub.getObjectiveScore() + theory);
         r.setStatus(waiting ? Result.Status.AWAITING_THEORY : Result.Status.SCORED);
         results.save(r);
