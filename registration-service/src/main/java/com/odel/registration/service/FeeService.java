@@ -25,14 +25,21 @@ public class FeeService {
     /** Never throws: an unreachable payment-service is UNKNOWN (registration stays blocked). */
     public FeeView fee(UUID studentId, UUID semesterId, String semesterLabel) {
         String label = "Platform fee · " + semesterLabel;
-        if (!rules.settings().isBlockRegistration()) return new FeeView(false, "NOT_REQUIRED", false, label, "/payments");
+        if (!rules.settings().isBlockRegistration()) {
+            return new FeeView(false, "NOT_REQUIRED", false, label, "/payments", null);
+        }
         String status;
         try {
             status = status(studentId, semesterId);
         } catch (ApiException e) {
             status = "UNKNOWN";
         }
-        return new FeeView(true, status, "PAID".equals(status), label, "/payments");
+        boolean paid = "PAID".equals(status);
+        String amountLabel = null;
+        if (!paid) {
+            amountLabel = client.amountLabel(semesterId);
+        }
+        return new FeeView(true, status, paid, label, "/payments", amountLabel);
     }
 
     private String status(UUID studentId, UUID semesterId) {

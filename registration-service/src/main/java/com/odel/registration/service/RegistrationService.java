@@ -91,8 +91,6 @@ public class RegistrationService {
     record Gate(boolean canRegister, Blocked blocked, LocalDate registerBy, boolean late) {}
 
     Gate gate(StudentRef s, CalendarService.Choice c, FeeView fee, FeeView earlierFee, Registration existing, List<RegistrationRequest> reqs) {
-        LocalDate today = c.today();
-        Window w = c.window();
         if ("SUSPENDED".equals(s.status())) {
             return blocked("suspended", "Your account is suspended. Contact the ODeL office.");
         }
@@ -105,45 +103,85 @@ public class RegistrationService {
         if (existing != null) {
             return blocked("already_registered", "You have already registered for this semester. Ask for a course change instead.");
         }
-        LocalDate registerBy = null;
+        Window w = c.window();
+        LocalDate registerBy;
         boolean late = false;
-        switch (w.state()) {
-            case NOT_SET -> { return blocked("not_set", "Registration for this semester is not set up yet. Check back later."); }
-            case NOT_OPEN -> { return blocked("not_open", "Registration opens " + Dates.full(w.opensOn()) + "."); }
-            case OPEN -> registerBy = w.closesOn();
-            case LATE, CLOSED -> {
-                Optional<RegistrationRequest> approved = reqs.stream().filter(r -> r.getKind() == RegistrationRequest.Kind.LATE
-                        && r.getStatus() == RegistrationRequest.Status.APPROVED && r.getRegisterBy() != null && !today.isAfter(r.getRegisterBy())).findFirst();
-                if (approved.isPresent()) {
-                    registerBy = approved.get().getRegisterBy();
-                    late = true;
-                } else if (w.state() == Window.State.LATE) {
-                    boolean pending = reqs.stream().anyMatch(r -> r.getKind() == RegistrationRequest.Kind.LATE && r.getStatus() == RegistrationRequest.Status.PENDING);
-                    if (pending) return blocked("late_request_pending", "Your late registration request is waiting for your centre coordinator. The decision will come by email.");
-                    return blocked("late_request_needed", "Registration closed on " + Dates.weekday(w.closesOn()) + ". Ask your centre for late registration by "
-                            + Dates.weekday(w.lateClosesOn()) + ".");
-                } else {
-                    return blocked("closed", "Registration closed on " + Dates.full(w.lateClosesOn() != null ? w.lateClosesOn() : w.closesOn())
-                            + ". Contact your study centre.");
-                }
+        if (w.state() == Window.State.NOT_SET) {
+            return blocked("not_set", "Registration for this semester is not set up yet. Check back later.");
+        }
+        if (w.state() == Window.State.NOT_OPEN) {
+            return blocked("not_open", "Registration opens " + Dates.full(w.opensOn()) + ".");
+        }
+        if (w.state() == Window.State.OPEN) {
+            registerBy = w.closesOn();
+        } else {
+            RegistrationRequest approved = approvedLateRequest(reqs, c.today());
+            if (approved == null) {
+                return afterTheWindow(w, reqs);
             }
+            registerBy = approved.getRegisterBy();
+            late = true;
         }
         if (earlierFee != null) {
             String earlierLabel = earlierFee.label().replace("Platform fee · ", "");
-            Blocked earlier = new Blocked(EARLIER_FEE_NOT_PAID, "Pay the platform fee for " + earlierLabel
+            Blocked earlier = new Blocked(EARLIER_FEE_NOT_PAID, "Pay the " + feeWords(earlierFee) + " for " + earlierLabel
                     + " first: you registered for that semester but its fee is not paid. Registration opens as soon as it is confirmed.");
             return new Gate(false, earlier, registerBy, late);
         }
         if (fee.required() && !fee.paid()) {
-            return switch (fee.status()) {
-                case "CONFIRMING" -> new Gate(false, new Blocked("fee_confirming",
-                        "We are confirming your payment. Do not pay again: registration opens as soon as it is confirmed."), registerBy, late);
-                case "UNKNOWN" -> new Gate(false, new Blocked("fee_unknown", "We could not check your fee just now. Try again in a minute."), registerBy, late);
-                default -> new Gate(false, new Blocked("fee_not_paid", "Pay the platform fee for " + fee.label().replace("Platform fee · ", "")
-                        + " first. Registration opens as soon as it is confirmed."), registerBy, late);
-            };
+            return new Gate(false, unpaid(fee), registerBy, late);
         }
         return new Gate(true, null, registerBy, late);
+    }
+
+    /** A late registration request approved for this semester whose register-by date has not passed; null when none. */
+    private static RegistrationRequest approvedLateRequest(List<RegistrationRequest> reqs, LocalDate today) {
+        for (RegistrationRequest request : reqs) {
+            boolean lateKind = request.getKind() == RegistrationRequest.Kind.LATE;
+            boolean approved = request.getStatus() == RegistrationRequest.Status.APPROVED;
+            if (lateKind && approved && request.getRegisterBy() != null && !today.isAfter(request.getRegisterBy())) {
+                return request;
+            }
+        }
+        return null;
+    }
+
+    /** After the window closes: ask for late registration (while late registration runs), wait for the answer, or contact the centre. */
+    private static Gate afterTheWindow(Window w, List<RegistrationRequest> reqs) {
+        if (w.state() != Window.State.LATE) {
+            LocalDate lastDay = w.closesOn();
+            if (w.lateClosesOn() != null) {
+                lastDay = w.lateClosesOn();
+            }
+            return blocked("closed", "Registration closed on " + Dates.full(lastDay) + ". Contact your study centre.");
+        }
+        for (RegistrationRequest request : reqs) {
+            if (request.getKind() == RegistrationRequest.Kind.LATE && request.getStatus() == RegistrationRequest.Status.PENDING) {
+                return blocked("late_request_pending", "Your late registration request is waiting for your centre coordinator. The decision will come by email.");
+            }
+        }
+        return blocked("late_request_needed", "Registration closed on " + Dates.weekday(w.closesOn()) + ". Ask your centre for late registration by "
+                + Dates.weekday(w.lateClosesOn()) + ".");
+    }
+
+    /** Why an unpaid fee blocks: still confirming, not known just now, or not paid. */
+    private static Blocked unpaid(FeeView fee) {
+        if ("CONFIRMING".equals(fee.status())) {
+            return new Blocked("fee_confirming", "We are confirming your payment. Do not pay again: registration opens as soon as it is confirmed.");
+        }
+        if ("UNKNOWN".equals(fee.status())) {
+            return new Blocked("fee_unknown", "We could not check your fee just now. Try again in a minute.");
+        }
+        return new Blocked("fee_not_paid", "Pay the " + feeWords(fee) + " for " + fee.label().replace("Platform fee · ", "")
+                + " first. Registration opens as soon as it is confirmed.");
+    }
+
+    /** "₦15,000 platform fee" when the semester's amount is known (each semester may have its own), else "platform fee". */
+    static String feeWords(FeeView fee) {
+        if (fee.amountLabel() == null) {
+            return "platform fee";
+        }
+        return fee.amountLabel() + " platform fee";
     }
 
     static final String GRADUATED = "graduated";

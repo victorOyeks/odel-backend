@@ -33,6 +33,21 @@ public class HttpFeeStatusClient implements FeeStatusClient {
         }
     }
 
+    private record SemesterFee(String amountLabel) {}
+
+    @Override
+    public String amountLabel(UUID semesterId) {
+        try {
+            SemesterFee fee = internal.getAt(props.paymentsUrl(), "/internal/payments/semesters/" + semesterId + "/fee", SemesterFee.class);
+            if (fee == null) {
+                return null;
+            }
+            return fee.amountLabel();
+        } catch (ApiException e) {
+            return null;
+        }
+    }
+
     @Override
     public Map<UUID, FeeStatus> statuses(UUID semesterId, List<UUID> studentIds) {
         try {
