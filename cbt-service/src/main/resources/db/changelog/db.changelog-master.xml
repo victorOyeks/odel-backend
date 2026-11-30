@@ -10,4 +10,5 @@
     <include file="db/changelog/001-cbt.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/002-cbt-flags.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/003-hall-computers.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/004-removed-computer-changes.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

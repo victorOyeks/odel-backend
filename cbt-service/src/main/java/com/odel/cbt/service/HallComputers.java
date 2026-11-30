@@ -40,6 +40,7 @@ public class HallComputers {
     private final AttemptRepository attempts;
     private final CandidateRepository candidates;
     private final IncidentRepository incidents;
+    private final ComputerRemovalRepository removals;
     private final Rooms rooms;
     private final Slips slips;
     private final Access access;
@@ -50,8 +51,8 @@ public class HallComputers {
     private final Random random = Tokens.secureRandom();
 
     public HallComputers(HallComputerRepository computers, HallSetupCodeRepository codes, RoomSetupRepository setups, SittingRepository sittings,
-                         AttemptRepository attempts, CandidateRepository candidates, IncidentRepository incidents, Rooms rooms, Slips slips, Access access,
-                         AuditService audit, StringRedisTemplate redis, CbtClock clock, CbtProperties props) {
+                         AttemptRepository attempts, CandidateRepository candidates, IncidentRepository incidents, ComputerRemovalRepository removals, Rooms rooms,
+                         Slips slips, Access access, AuditService audit, StringRedisTemplate redis, CbtClock clock, CbtProperties props) {
         this.computers = computers;
         this.codes = codes;
         this.setups = setups;
@@ -59,6 +60,7 @@ public class HallComputers {
         this.attempts = attempts;
         this.candidates = candidates;
         this.incidents = incidents;
+        this.removals = removals;
         this.rooms = rooms;
         this.slips = slips;
         this.access = access;
@@ -136,6 +138,18 @@ public class HallComputers {
         if (why != null) throw refused(why, c, roomNames(roomId));
         if (c.getLastSeenAt() == null || Duration.between(c.getLastSeenAt(), now).getSeconds() >= SEEN_EVERY_SECONDS) c.setLastSeenAt(now);
         return c;
+    }
+
+    /**
+     * The removed computer still sending the changes it made before its removal (owner decision of 30 Nov 2026): the secret must be that
+     * computer's, in the attempt's own room. A secret the server does not know, or one of another room, keeps its refusal (403); a set-up
+     * computer that is not the removed one gives null (the token is not its own: nothing is taken from it).
+     */
+    public HallComputer requireRemoved(String secret, UUID roomId, UUID computerId) {
+        HallComputer c = secret == null || secret.isBlank() ? null : computers.bySecret(Tokens.sha256(secret.trim())).orElse(null);
+        if (c == null) throw refused("computer_not_set_up", null, roomNames(roomId));
+        if (!c.getRoomId().equals(roomId)) throw refused("computer_other_room", c, roomNames(roomId));
+        return c.getId().equals(computerId) && c.removed() ? c : null;
     }
 
     public Map<String, Object> view(HallComputer c, Instant now) {
@@ -312,7 +326,8 @@ public class HallComputers {
 
     /**
      * Removes a computer: its secret stops at once (sign-in, paper and sync refuse it). A candidate writing on it is stopped like a move:
-     * her token stops, her clock pauses until she signs in on another set-up computer, and an incident is logged.
+     * her token stops, her clock pauses until she signs in on another set-up computer, and an incident is logged. Changes that computer
+     * saved before now are still accepted when it sends them (with its old token); anything typed on it after now is refused.
      */
     @Transactional
     public Map<String, Object> remove(CurrentUser cu, UUID sittingId, UUID computerId, ReasonIn in) {
@@ -337,7 +352,17 @@ public class HallComputers {
             Attempt x = attempts.lock(a.getId()).orElse(a);
             Sitting where = sittings.findInTenant(x.getSittingId()).orElse(st);
             if (x.getPausedAt() == null && where.started()) x.setPausedAt(now);
-            if (x.getTokenHash() != null) redis.opsForValue().set("cbt:revoked:" + x.getTokenHash(), "removed:" + x.getId(), Duration.ofDays(2));
+            if (x.getTokenHash() != null) {
+                redis.opsForValue().set("cbt:revoked:" + x.getTokenHash(), "removed:" + x.getId(), Duration.ofDays(2));
+                // the removed computer may still send what it saved before now (kept), never what is typed after (refused)
+                ComputerRemoval r = new ComputerRemoval();
+                r.setTokenHash(x.getTokenHash());
+                r.setAttemptId(x.getId());
+                r.setComputerId(c.getId());
+                r.setRemovedAt(now);
+                r.setSeqAtRemoval(removals.maxSeq(x.getId()));
+                removals.save(r);
+            }
             x.setTokenHash(Tokens.sha256(Tokens.random(32)));
             x.setUpdatedAt(now);
             Candidate who = candidates.findInTenant(x.getCandidateId()).orElse(null);
@@ -365,7 +390,7 @@ public class HallComputers {
         Map<String, Object> v = listOf(st, true);
         v.put("message", what + " removed." + (moved.isEmpty() ? " It can no longer be used for exams in this room."
                 : " " + String.join(", ", moved) + (moved.size() == 1 ? " was" : " were") + " writing there: the clock is paused until "
-                + (moved.size() == 1 ? Notifier.firstWord(moved.get(0)) + " signs" : "they sign") + " in on another set-up computer. Answers not yet sent from it are not accepted."));
+                + (moved.size() == 1 ? Notifier.firstWord(moved.get(0)) + " signs" : "they sign") + " in on another set-up computer. Changes saved on it before now are still accepted when it sends them; anything typed on it after now is refused."));
         return v;
     }
 }

@@ -50,6 +50,7 @@ class HallComputersTest {
     AttemptRepository attempts = mock(AttemptRepository.class);
     CandidateRepository candidates = mock(CandidateRepository.class);
     IncidentRepository incidents = mock(IncidentRepository.class);
+    ComputerRemovalRepository removals = mock(ComputerRemovalRepository.class);
     Access access = mock(Access.class);
     AuditService audit = mock(AuditService.class);
     StringRedisTemplate redis = mock(StringRedisTemplate.class);
@@ -105,7 +106,7 @@ class HallComputersTest {
         when(computers.lock(any())).thenAnswer(i -> Optional.ofNullable(savedComputers.get(i.<UUID>getArgument(0))));
         when(computers.forRoom(roomId)).thenAnswer(i -> savedComputers.values().stream().filter(c -> !c.removed()).toList());
         when(access.actor(any())).thenReturn(new AuditService.Actor(UUID.randomUUID(), tenant, "Mr Dele Ojo", "INVIGILATOR"));
-        hc = new HallComputers(computers, codes, setups, sittings, attempts, candidates, incidents, mock(Rooms.class), slips, access, audit, redis, clock, props);
+        hc = new HallComputers(computers, codes, setups, sittings, attempts, candidates, incidents, removals, mock(Rooms.class), slips, access, audit, redis, clock, props);
     }
 
     @AfterEach
@@ -236,16 +237,20 @@ class HallComputersTest {
         when(attempts.inProgressOn(anyCollection())).thenReturn(List.of());
         when(attempts.lock(a.getId())).thenReturn(Optional.of(a));
         when(candidates.findInTenant(who.getId())).thenReturn(Optional.of(who));
+        when(removals.maxSeq(a.getId())).thenReturn(17);
         clock.advance(Duration.ofMinutes(40));
 
         Map<String, Object> out = hc.remove(mock(CurrentUser.class), sitting.getId(), pc.getId(), null);
         assertThat((String) out.get("message")).isEqualTo("Computer A-14 removed. Adeola Okafor was writing there: the clock is paused until Adeola signs in on "
-                + "another set-up computer. Answers not yet sent from it are not accepted.");
+                + "another set-up computer. Changes saved on it before now are still accepted when it sends them; anything typed on it after now is refused.");
         assertThat(out.get("count")).isEqualTo(0);
         assertThat(pc.getRemovedAt()).isEqualTo(clock.now());
         assertThat(a.getPausedAt()).isEqualTo(clock.now());
         assertThat(a.getTokenHash()).isNotEqualTo("old-token-hash");
         assertThat(redisValues.get("cbt:revoked:old-token-hash")).isEqualTo("removed:" + a.getId());
+        // the removal is kept against the token the removed computer still holds, with the attempt's seq at that moment
+        verify(removals).save(argThat(r -> r.getTokenHash().equals("old-token-hash") && r.getAttemptId().equals(a.getId())
+                && r.getComputerId().equals(pc.getId()) && r.getRemovedAt().equals(clock.now()) && r.getSeqAtRemoval() == 17));
         verify(incidents).save(argThat(i -> i.getKind() == Incident.Kind.COMPUTER_FAULT && i.getNote().startsWith("Computer A-14 removed from the room")));
         verify(audit).record(argThat(e -> e.action().equals("CBT_COMPUTER_REMOVED")));
         assertThat(errorOf(() -> hc.require(secret, roomId, clock.now(), false))).isEqualTo("computer_removed");
@@ -259,7 +264,7 @@ class HallComputersTest {
             return null;
         }).when(tx).executeWithoutResult(any());
         HallService hall = new HallService(hc, setups, sittings, mock(SlotRepository.class), candidates, attempts, slips, null, null, null, audit, redis,
-                null, tx, null, clock, props);
+                null, tx, null, clock, props, removals);
         SignInIn in = new SignInIn("hall-key-1", "WU/ODL/24/0153", "K7Q-2MX", "A-14", "pc");
         ApiException e = catchApi(() -> hall.signIn(in, null));
         assertThat(e.code()).isEqualTo("computer_not_set_up");
@@ -269,6 +274,75 @@ class HallComputersTest {
         // the slip code was never tried: no wrong-try count for her matric number
         verify(candidates, never()).bookedByMatric(any());
         assertThat(redisValues.keySet()).noneMatch(k -> k.startsWith("cbt:tries:"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRemovedComputerStillSendsWhatItSavedBeforeTheRemovalAndHearsItWasRemoved() throws Exception {
+        String secret = (String) hc.enrol(new EnrolIn("hall-key-1", code(), "A-14"), null).get("computerSecret");
+        HallComputer pc = savedComputers.values().iterator().next();
+        sitting.setStatus(Sitting.Status.RUNNING);
+        sitting.setStartedAt(t0);
+        sitting.setSlotId(UUID.randomUUID());
+        ExamSlot slot = new ExamSlot();
+        slot.setDurationMinutes(90);
+        SlotRepository slots = mock(SlotRepository.class);
+        when(slots.findInTenant(sitting.getSlotId())).thenReturn(Optional.of(slot));
+        Candidate who = new Candidate();
+        who.setId(UUID.randomUUID());
+        who.setFullName("Adeola Okafor");
+        Attempt a = new Attempt();
+        a.setId(UUID.randomUUID());
+        a.setCandidateId(who.getId());
+        a.setSittingId(sitting.getId());
+        a.setComputerId(pc.getId());
+        a.setStatus(Attempt.Status.IN_PROGRESS);
+        a.setQuestionIds("q1\nq2\nq3");
+        a.setTokenHash("new-token-hash");
+        clock.advance(Duration.ofMinutes(40));
+        Instant removedAt = clock.now();
+        pc.setRemovedAt(removedAt);
+        ComputerRemoval rm = new ComputerRemoval();
+        rm.setTokenHash(Tokens.sha256("old-token"));
+        rm.setAttemptId(a.getId());
+        rm.setComputerId(pc.getId());
+        rm.setRemovedAt(removedAt);
+        rm.setSeqAtRemoval(20);
+        when(removals.byToken(rm.getTokenHash())).thenReturn(Optional.of(rm));
+        when(removals.forAttempt(a.getId())).thenReturn(List.of(rm));
+        when(attempts.lockByToken(anyString())).thenReturn(Optional.empty());
+        when(attempts.lock(a.getId())).thenReturn(Optional.of(a));
+        when(candidates.findInTenant(who.getId())).thenReturn(Optional.of(who));
+        clock.advance(Duration.ofMinutes(3)); // the computer comes back and sends what it kept
+
+        TransactionTemplate tx = mock(TransactionTemplate.class);
+        when(tx.execute(any())).thenAnswer(i -> i.<org.springframework.transaction.support.TransactionCallback<Object>>getArgument(0).doInTransaction(null));
+        org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        HallService hall = new HallService(hc, setups, sittings, slots, candidates, attempts, slips, null, null, null, audit, redis,
+                jdbc, tx, new com.fasterxml.jackson.databind.ObjectMapper(), clock, props, removals);
+        var om = new com.fasterxml.jackson.databind.ObjectMapper();
+        var in = new com.odel.cbt.dto.CbtDtos.SyncIn(List.of(
+                new com.odel.cbt.dto.CbtDtos.SyncEvent(21, "q1", om.readTree("{\"optionIds\":[\"o3\"]}"), removedAt.minusSeconds(30), null),
+                new com.odel.cbt.dto.CbtDtos.SyncEvent(22, "q2", om.readTree("{\"optionIds\":[\"o1\"]}"), removedAt.plusSeconds(5), null)), 22, false, null, null);
+
+        ApiException e = catchApi(() -> hall.sync("old-token", secret, in));
+        assertThat(e.status().value()).isEqualTo(401);
+        assertThat(e.code()).isEqualTo("computer_removed");
+        assertThat(e.extra()).containsEntry("acked", List.of(21)).containsEntry("kept", 1).containsEntry("afterRemoval", 1)
+                .containsEntry("removedAt", removedAt).containsEntry("submitted", false);
+        assertThat((List<com.odel.cbt.dto.CbtDtos.Rejected>) e.extra().get("rejected")).containsExactly(new com.odel.cbt.dto.CbtDtos.Rejected(22, "changes_after_removal"));
+        // logged once (both), and the kept one written to her answers; her answer count recounted
+        verify(jdbc, times(2)).update(any(org.springframework.jdbc.core.PreparedStatementCreator.class));
+        assertThat(a.getAnswered()).isEqualTo(1);
+
+        // only that computer, in her room: an unknown secret keeps its 403, another set-up computer takes nothing
+        assertThat(errorOf(() -> hall.sync("old-token", "made-up-secret", in))).isEqualTo("computer_not_set_up");
+        String other = (String) hc.enrol(new EnrolIn("hall-key-1", code(), "A-15"), null).get("computerSecret");
+        ApiException e2 = catchApi(() -> hall.sync("old-token", other, in));
+        assertThat(e2.code()).isEqualTo("computer_removed");
+        assertThat(e2.extra()).isNull();
+        verify(jdbc, times(2)).update(any(org.springframework.jdbc.core.PreparedStatementCreator.class));
     }
 
     static ApiException catchApi(Runnable r) {

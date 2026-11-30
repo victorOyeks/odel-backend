@@ -46,10 +46,27 @@ public class ConsoleService {
     private final CbtClock clock;
     private final CbtProperties props;
     private HallComputers computers;
+    private ComputerRemovalRepository removals;
 
     @org.springframework.beans.factory.annotation.Autowired
     void setComputers(HallComputers computers) {
         this.computers = computers;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRemovals(ComputerRemovalRepository removals) {
+        this.removals = removals;
+    }
+
+    /** How the changes from removed computers ended, per attempt of the sitting (owner decision of 30 Nov 2026). */
+    Map<UUID, RemovedComputerRules.Counts> removedCounts(Sitting st) {
+        Map<UUID, RemovedComputerRules.Counts> out = new HashMap<>();
+        if (removals == null) return out;
+        for (Object[] row : removals.outcomesForSitting(st.getId())) {
+            UUID id = row[0] instanceof UUID u ? u : UUID.fromString(row[0].toString());
+            out.merge(id, RemovedComputerRules.Counts.NONE.plus(row[1].toString(), ((Number) row[2]).intValue()), RemovedComputerRules.Counts::plus);
+        }
+        return out;
     }
 
     public ConsoleService(SlotRepository slots, SittingRepository sittings, CandidateRepository candidates, AttemptRepository attempts,
@@ -587,6 +604,16 @@ public class ConsoleService {
         m.put("incidentCount", inc.stream().filter(i -> i.getKind() != Incident.Kind.PAUSED && i.getKind() != Incident.Kind.RESUMED).count());
         m.put("extraTime", inc.stream().filter(i -> i.getKind() == Incident.Kind.EXTRA_TIME).map(Views::incident).toList());
         m.put("moves", inc.stream().filter(i -> i.getKind() == Incident.Kind.MOVED).map(Views::incident).toList());
+        // changes a removed computer sent after its removal: kept when made before it, refused when made after (counts, not answers)
+        RemovedComputerRules.Counts rc = removedCounts(st).values().stream().reduce(RemovedComputerRules.Counts.NONE, RemovedComputerRules.Counts::plus);
+        Map<String, Object> removed = new LinkedHashMap<>();
+        removed.put("arrived", rc.arrived());
+        removed.put("kept", rc.kept());
+        removed.put("laterAnswer", rc.laterAnswer());
+        removed.put("afterRemoval", rc.afterRemoval());
+        removed.put("otherRefused", rc.otherRefused());
+        removed.put("message", RemovedComputerRules.message(rc));
+        m.put("removedComputers", removed);
         m.put("synced", waiting.isEmpty());
         m.put("message", waiting.isEmpty() ? "Every answer is on the server." : (waitingAnswers > 0 ? waitingAnswers + " answers are waiting from " : "Answers are waiting from ")
                 + waiting.size() + (waiting.size() == 1 ? " seat" : " seats") + ". They arrive when those computers are back online.");
@@ -612,7 +639,8 @@ public class ConsoleService {
                 List.of(new String[]{"Exam", s.getCourseCode() + " · " + s.getCourseTitle()}, new String[]{"When", Labels.when(s.getStartsAt(), s.getEndsAt())},
                         new String[]{"Where", st.getCentreName() + " · " + st.getRoomName()},
                         new String[]{"Candidates", r.get("sat") + " sat of " + r.get("expected") + " · " + r.get("submitted") + " submitted · " + ((List<?>) r.get("absent")).size() + " absent"},
-                        new String[]{"Answers", r.get("message").toString()}),
+                        new String[]{"Answers", r.get("message").toString()},
+                        new String[]{"Removed computers", ((Map<?, ?>) r.get("removedComputers")).get("message").toString()}),
                 tables, null, List.of("Invigilator", "Centre coordinator"), "Printed " + Labels.at(clock.now()), true));
     }
 
@@ -631,10 +659,13 @@ public class ConsoleService {
                 .sorted(Comparator.comparing(Candidate::getSeat)).toList();
         Map<UUID, Attempt> att = cs.isEmpty() ? Map.of() : attempts.forCandidates(cs.stream().map(Candidate::getId).toList()).stream()
                 .collect(Collectors.toMap(Attempt::getCandidateId, a -> a));
+        Map<UUID, RemovedComputerRules.Counts> removed = cs.isEmpty() ? Map.of() : removedCounts(st);
         List<String[]> out = new ArrayList<>();
         for (Candidate c : cs) {
             Attempt a = att.get(c.getId());
             String notes = c.getAbsenceReason() != null && a == null ? Views.absenceLabel(c.getAbsenceReason()) : a != null && a.isSyncedLate() ? "Answers synced after the end" : "";
+            String fromRemoved = a == null ? "" : RemovedComputerRules.note(removed.getOrDefault(a.getId(), RemovedComputerRules.Counts.NONE));
+            if (!fromRemoved.isEmpty()) notes = notes.isEmpty() ? fromRemoved : notes + " · " + fromRemoved;
             out.add(new String[]{c.getSeat(), c.getMatricNumber(), c.getFullName(), Views.state(c, a, st, now, props.offlineSeconds()),
                     a == null ? "" : Integer.toString(a.getAnswered()), a == null ? "" : Labels.time(a.getFirstSignInAt()),
                     a == null || a.getSubmittedAt() == null ? "" : Labels.time(a.getSubmittedAt()), a == null ? "" : a.getReceiptCode(),
