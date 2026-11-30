@@ -37,7 +37,7 @@ class RecheckJobTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
-        PaymentProperties props = new PaymentProperties("fake", null, null, null, 15000, 3000, "x.invalid", true, null, null);
+        PaymentProperties props = new PaymentProperties("fake", null, null, null, 15000, 3000, "x.invalid", true, null, null, null);
         job = new RecheckJob(jdbc, payments, gateway, events, props, tx, Clock.fixed(now, ZoneOffset.UTC));
         when(tx.execute(any())).thenAnswer(inv -> ((TransactionCallback<Object>) inv.getArgument(0)).doInTransaction(null));
         doReturn(List.of()).when(jdbc).query(startsWith("select id, tenant_id from refunds"), any(RowMapper.class));

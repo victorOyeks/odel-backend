@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public class PaystackGateway implements PaymentGateway {
     private static final Logger log = LoggerFactory.getLogger(PaystackGateway.class);
     private final RestClient http;
+    /** The bank list and account-name lookups only: the lookup key when set, otherwise the same client as payments. */
+    private final RestClient lookups;
     private final ObjectMapper json;
     private final String secretKey;
     private final AtomicReference<Cached> banks = new AtomicReference<>();
@@ -45,6 +47,10 @@ public class PaystackGateway implements PaymentGateway {
         f.setReadTimeout((int) Duration.ofSeconds(20).toMillis());
         this.http = RestClient.builder().baseUrl(props.baseUrl()).requestFactory(f)
                 .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + props.secretKey()).build();
+        String lk = props.lookupKey();
+        this.lookups = lk == null || lk.isBlank() ? http : RestClient.builder().baseUrl(props.baseUrl()).requestFactory(f)
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + lk).build();
+        if (lookups != http) log.info("Paystack bank lookups use the separate lookup key");
         this.json = json;
         this.secretKey = props.secretKey();
     }
@@ -140,7 +146,7 @@ public class PaystackGateway implements PaymentGateway {
     public List<Bank> banks() {
         Cached c = banks.get();
         if (c != null && c.at().isAfter(Instant.now().minus(Duration.ofDays(1)))) return c.banks();
-        JsonNode d = get("/bank?country=nigeria&perPage=200");
+        JsonNode d = lookup("/bank?country=nigeria&perPage=200");
         List<Bank> out = new ArrayList<>();
         for (JsonNode b : d) {
             if (b.path("active").asBoolean(true) && !b.path("is_deleted").asBoolean(false)) out.add(new Bank(b.path("code").asText(), b.path("name").asText()));
@@ -152,10 +158,15 @@ public class PaystackGateway implements PaymentGateway {
     @Override
     public String resolveAccount(String bankCode, String accountNumber) {
         try {
-            JsonNode d = get("/bank/resolve?account_number=" + accountNumber + "&bank_code=" + bankCode);
+            JsonNode d = lookup("/bank/resolve?account_number=" + accountNumber + "&bank_code=" + bankCode);
             String name = d.path("account_name").asText(null);
             return name == null || name.isBlank() ? null : name;
         } catch (GatewayException e) {
+            String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase(java.util.Locale.ROOT);
+            if (e.refused() && m.contains("limit")) {
+                log.warn("Paystack refused an account lookup: daily lookup limit reached ({})", e.getMessage());
+                throw new LookupLimitException(e.getMessage());
+            }
             log.info("Paystack could not resolve an account at bank {}: {}", bankCode, e.getMessage());
             return null;
         }
@@ -183,6 +194,10 @@ public class PaystackGateway implements PaymentGateway {
 
     private JsonNode get(String path) {
         return call(() -> http.get().uri(path).retrieve().body(String.class));
+    }
+
+    private JsonNode lookup(String path) {
+        return call(() -> lookups.get().uri(path).retrieve().body(String.class));
     }
 
     private JsonNode post(String path, Object body) {

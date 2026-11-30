@@ -4,6 +4,7 @@ import com.odel.common.ApiException;
 import com.odel.common.audit.AuditService;
 import com.odel.common.security.CurrentUser;
 import com.odel.payment.client.GatewayException;
+import com.odel.payment.client.LookupLimitException;
 import com.odel.payment.client.PaymentGateway;
 import com.odel.payment.client.PeerClient;
 import com.odel.payment.config.PaymentProperties;
@@ -133,7 +134,13 @@ public class ProviderService {
         }
         if (bank == null) f.put("bankCode", "Choose the bank from the list.");
         if (!f.isEmpty()) throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Check the highlighted fields.", f);
-        String name = gateway.resolveAccount(code, number);
+        String name;
+        try {
+            name = gateway.resolveAccount(code, number);
+        } catch (LookupLimitException e) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "lookup_limit",
+                    "Paystack's test mode allows only 3 account lookups a day and today's are used up. Try again tomorrow; the number may be right.");
+        }
         if (name == null) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "not_resolved", "The bank could not find that account. Check the number and the bank.");
         }
@@ -181,7 +188,13 @@ public class ProviderService {
         Settings before = feeService.settings(tenantId);
         if (before.paymentsOpen()) return;
         String bankName = gateway.banks().stream().filter(b -> b.code().equals(bankCode)).map(PaymentGateway.Bank::name).findFirst().orElse("Test bank");
-        String name = Optional.ofNullable(gateway.resolveAccount(bankCode, accountNumber)).orElse("TEST ACCOUNT");
+        String resolved;
+        try {
+            resolved = gateway.resolveAccount(bankCode, accountNumber);
+        } catch (LookupLimitException e) {
+            resolved = null;
+        }
+        String name = Optional.ofNullable(resolved).orElse("TEST ACCOUNT");
         String code = gateway.saveSubaccount(null, universityName + " ODeL centre", bankCode, accountNumber, 80);
         String last4 = accountNumber.substring(Math.max(0, accountNumber.length() - 4));
         settings.saveAccount(tenantId, before.feeKobo(), before.centreShareKobo(), bankCode, bankName, last4, name, code, null, "Dev seed", clock.instant());

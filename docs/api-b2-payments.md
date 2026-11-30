@@ -163,7 +163,7 @@ Nigerian banks from Paystack (`GET /bank?country=nigeria`, cached for a day; fak
 
 ### `POST /platform/payments/banks/resolve` `{"bankCode":"058","accountNumber":"0123454521"}` (the wizard's Verify)
 → `{"bankCode","bankName","accountNumberMasked":"••••4521","accountName":"WESLEY UNIVERSITY ODEL CENTRE","resolutionId":"uuid"}`.
-`400` `fields.accountNumber` "Enter the 10-digit account number." · `422 {"error":"not_resolved"}` "The bank could not find that account.
+`400` `fields.accountNumber` "Enter the 10-digit account number." · `429 {"error":"lookup_limit"}` when Paystack refuses the lookup for its daily limit (test mode: 3 a day) · `422 {"error":"not_resolved"}` "The bank could not find that account.
 Check the number and the bank." A POST so the number never sits in a URL or access log; the result is remembered for 15 minutes.
 
 ### `PUT /platform/payments/universities/{tenantId}/settlement-account` `{"resolutionId":"uuid","confirmedAccountName":"WESLEY UNIVERSITY ODEL CENTRE"}`
@@ -258,7 +258,7 @@ The fake gateway keeps its transactions in memory and posts **signed** webhooks 
 
 ## Environment
 `ODEL_PAYSTACK_MODE` (`fake` | `paystack`; default `fake`), `ODEL_PAYSTACK_SECRET_KEY` (signature and API), `ODEL_PAYSTACK_PUBLIC_KEY`
-(unused: hosted checkout), `ODEL_PAYSTACK_BASE_URL` (default `https://api.paystack.co`), `ODEL_PAYMENT_DEFAULT_FEE` (15000),
+(unused: hosted checkout), `ODEL_PAYSTACK_BASE_URL` (default `https://api.paystack.co`), `ODEL_PAYSTACK_LOOKUP_KEY` (optional: used ONLY for `GET /bank` and `/bank/resolve`, e.g. the live key on a test-mode system; never for charges, refunds or subaccounts), `ODEL_PAYMENT_DEFAULT_FEE` (15000),
 `ODEL_PAYMENT_CENTRE_SHARE` (3000), `ODEL_PAYMENTS_URL` (other services → payment-service, default `http://127.0.0.1:9306`),
 dev seed: `ODEL_PAYSTACK_TEST_BANK_CODE` / `ODEL_PAYSTACK_TEST_ACCOUNT` / `ODEL_PAYMENT_SEED_SLUG` (default `wesley`) for Wesley's test-mode subaccount.
 

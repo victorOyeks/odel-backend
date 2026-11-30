@@ -27,6 +27,9 @@ odel:
     # paystack = api.paystack.co with ODEL_PAYSTACK_SECRET_KEY (test or live key); fake = the in-memory stand-in (local, tests).
     mode: ${ODEL_PAYSTACK_MODE:fake}
     secret-key: ${ODEL_PAYSTACK_SECRET_KEY:}
+    # Optional: a key used ONLY for the bank list and account-name lookups (GET /bank, /bank/resolve). Lets dev use the live key
+    # for lookups while payments and subaccounts stay on the test key. Never used for charges, refunds or subaccounts.
+    lookup-key: ${ODEL_PAYSTACK_LOOKUP_KEY:}
     public-key: ${ODEL_PAYSTACK_PUBLIC_KEY:}
     base-url: ${ODEL_PAYSTACK_BASE_URL:https://api.paystack.co}
     default-fee: ${ODEL_PAYMENT_DEFAULT_FEE:15000}
