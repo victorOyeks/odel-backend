@@ -219,7 +219,7 @@ public class SeatingService {
                 "Seated " + placed + " for " + s.getCourseCode() + " at " + c.name(), null, null));
         Map<String, Object> out = planView(s, c);
         String where = perRoom.entrySet().stream().map(e -> e.getValue() + " seated in " + e.getKey()).collect(Collectors.joining(" · "));
-        out.put("message", (placed == 0 ? "Everyone eligible already has a seat" : where) + (notEligible > 0 ? " · " + notEligible + " not eligible" : "")
+        out.put("message", (placed == 0 ? (todo.isEmpty() ? "Everyone eligible already has a seat" : "Nobody could be seated: no working computer is free") : where) + (notEligible > 0 ? " · " + notEligible + " not eligible" : "")
                 + (todo.isEmpty() ? "" : " · " + todo.size() + " without a seat: ask the exams unit for a second slot"));
         return out;
     }
