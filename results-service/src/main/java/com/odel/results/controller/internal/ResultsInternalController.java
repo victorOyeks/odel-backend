@@ -2,6 +2,8 @@ package com.odel.results.controller.internal;
 
 import com.odel.common.tenancy.TenantContext;
 import com.odel.results.dto.MiscDtos.*;
+import com.odel.results.dto.CloseDtos.CloseData;
+import com.odel.results.service.CloseDataService;
 import com.odel.results.service.InternalResultsService;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,10 +15,19 @@ import java.util.UUID;
 public class ResultsInternalController {
     private final InternalResultsService internal;
     private final com.odel.results.service.OverviewService overview;
+    private final CloseDataService closeData;
 
-    public ResultsInternalController(InternalResultsService internal, com.odel.results.service.OverviewService overview) {
+    public ResultsInternalController(InternalResultsService internal, com.odel.results.service.OverviewService overview, CloseDataService closeData) {
         this.internal = internal;
         this.overview = overview;
+        this.closeData = closeData;
+    }
+
+    /** academic-service (B11): a semester's sheets, open change requests, open Incomplete grades and every student's outcome. */
+    @GetMapping("/semesters/{semesterId}/close")
+    public CloseData close(@PathVariable UUID semesterId) {
+        TenantContext.require();
+        return closeData.closeData(semesterId);
     }
 
     /** reporting-service (B7): sheets of the results semester and pass counts of its published ones. */
