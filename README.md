@@ -20,6 +20,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `reporting-service` | 9314 | Reporting: one store per university refreshed every 15 minutes from the other services' internal APIs (students, registrations, fees paid or not, sign-ins, content progress, live attendance, tutorial check-ins, structure, staffing, results); each student's last activity, inactivity decided nightly (14 days, per university), attendance %; the coordinator, director and management dashboards where every number opens its list; course readiness; reports with a preview and an Excel or PDF download; the activity interface centre-service reads (schema `reporting`) |
 | `results-service` | 9312 | Results: a score sheet per course and semester (exam scores from exam-service, coursework typed or uploaded until B8), missing scores flagged never zero, totals, grades, GPA and CGPA from each programme's grading rules (read from academic-service, frozen on submission), the approval chain (HOD → faculty board → ODeL director → Senate, configurable; a return always goes to the lecturer), changes after submission (HOD, then the director's sign-off, then Senate notes it), publishing now or scheduled with holds for a conduct case or the university's request (never fees), statements with a verification code, carry-overs to registration, the university portal behind a `PortalGateway` (fake or CSV) with a log per record and retry, the student's results, CGPA history and progress (schema `results`) |
 | `centre-service` | 9313 | Study centres (B7): the coordinator's students with registration, fee and activity status (activity from reporting-service), search, filters and paging, a student's record and notes, Excel and PDF exports, in-person sessions (tutorials and paper exams) with a register (present, late, absent, the "some not marked" question, offline batches sent later, corrections with a reason) or a check-in QR that changes every 20 seconds (only listed students, once each, late after a set minute; a typed 6-character code without a camera), centre profile change requests approved by the ODeL office, messages by email and bell to students and (director) to lecturers, HODs and coordinators with delivery per recipient, payments at the centre read-only (schema `centre`) |
+| `assessment-service` | 9316 | Assessments (B8): a question bank per course (multiple choice, true/false, fill in the blank, short answer), quizzes with a time limit, attempt limit and open and close dates (the server keeps the clock, every answer is saved on its own, a dropped connection resumes, one tab or device at a time, time-up submits), auto-marking and short answers marked by hand, assignments with a brief, a rubric, a size and type limit, late rules and extensions, uploads with a receipt, an originality check of our own (5-word shingles against the course's other submissions, this session and earlier), marking by the lecturer or the centre's facilitator, release of marks, coursework weights, the gradebook with an Excel export, and the CA sent to the B6 score sheet (schema `assessment`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
 
@@ -169,7 +170,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, centre, reporting, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, centre, reporting, assessment, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |
@@ -184,6 +185,7 @@ them in order (tenant, identity, academic, student, payment, registration, conte
 ## Docs
 
 - `docs/api-b0.md`: the API contract for B0.
+- `docs/api-b8-assessments.md`: B8 assessments (quizzes, assignments, originality, marking, extensions, gradebook, CA to the score sheet).
 - `docs/api-b1-academic.md`: B1 academic setup (sessions, structure, catalogue, centres, staffing, grading, checklist, People & roles, audit log).
 - `docs/api-b1-students.md`: B1 students (import, welcome emails, student activation, sign-in and reset).
 - `docs/api-b2-payments.md`: B2 payments (fees per semester, Paystack, webhook, receipts, reports, settlement accounts).

@@ -94,6 +94,12 @@ spring:
           uri: http://${REPORTING_HOST:127.0.0.1}:9314
           predicates:
             - Path=/api/v1/reporting/**,/api/v1/dev/reporting/**,/api-docs/reporting
+        # B8 assessments: question banks, quizzes (server timer, autosave, resume), assignments and uploads, originality, marking,
+        # extensions, weights, the gradebook and the CA sent to the score sheet; the student's side (/api/v1/assessments/me/**).
+        - id: assessment-service
+          uri: http://${ASSESSMENT_HOST:127.0.0.1}:9316
+          predicates:
+            - Path=/api/v1/assessments,/api/v1/assessments/**,/api/v1/dev/assessments/**,/api-docs/assessment
 
 odel:
   internal-api-key: ${ODEL_INTERNAL_API_KEY:dev-internal-key}
@@ -133,6 +139,8 @@ springdoc:
         url: /api-docs/centre
       - name: reporting-service
         url: /api-docs/reporting
+      - name: assessment-service
+        url: /api-docs/assessment
 
 management:
   endpoints:
