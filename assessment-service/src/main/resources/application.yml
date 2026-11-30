@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: assessment-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "assessment". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=assessment,app&reWriteBatchedInserts=true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: assessment
+  jpa:
+    properties:
+      hibernate.default_schema: assessment
+
+server:
+  port: ${ASSESSMENT_PORT:9316}
+
+springdoc:
+  api-docs:
+    path: /api-docs/assessment
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  assessment:
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    results-url: ${ODEL_RESULTS_URL:http://127.0.0.1:9312}
+    # An upload whose text is this similar (percent) to other work is flagged and its mark waits at release.
+    flag-percent: ${ODEL_ASSESSMENT_FLAG_PERCENT:30}
+    jobs-enabled: true
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  assessment:
+    dev-endpoints: true
