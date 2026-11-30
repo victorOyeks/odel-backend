@@ -45,6 +45,10 @@ odel:
     max-auto-pause-minutes: ${ODEL_CBT_MAX_AUTO_PAUSE_MINUTES:30}
     sync-grace-hours: ${ODEL_CBT_SYNC_GRACE_HOURS:48}
     jobs-enabled: ${ODEL_CBT_JOBS:true}
+    # A hall computer set up with a setup code stays set up this many days (enter a new code on it to renew); a setup code works this
+    # many minutes, on any number of computers.
+    computer-days: ${ODEL_CBT_COMPUTER_DAYS:30}
+    setup-code-minutes: ${ODEL_CBT_SETUP_CODE_MINUTES:10}
     dev-endpoints: false
 
 ---

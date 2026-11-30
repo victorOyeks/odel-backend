@@ -4,12 +4,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * odel.cbt.*: where exam-service and registration-service listen, the fee check, the slip key (environment only), the exam-hall rules
- * (sign-in window, late sign-in, offline after, automatic pause credit, late-sync grace), the jobs and the dev-only endpoints.
+ * (sign-in window, late sign-in, offline after, automatic pause credit, late-sync grace), hall computers (how long a set-up computer
+ * stays set up, how long a setup code works), the jobs and the dev-only endpoints.
  */
 @ConfigurationProperties("odel.cbt")
 public record CbtProperties(String examMode, String examUrl, String registrationUrl, String feeCheck, String slipKey, int lateMinutes,
                             int signInOpensMinutes, int offlineSeconds, int maxAutoPauseMinutes, int syncGraceHours, boolean jobsEnabled,
-                            boolean devEndpoints) {
+                            boolean devEndpoints, int computerDays, int setupCodeMinutes) {
     public CbtProperties {
         if (examMode == null || examMode.isBlank()) examMode = "http";
         if (examUrl == null || examUrl.isBlank()) examUrl = "http://127.0.0.1:9310";
@@ -20,6 +21,8 @@ public record CbtProperties(String examMode, String examUrl, String registration
         if (offlineSeconds <= 0) offlineSeconds = 60;
         if (maxAutoPauseMinutes < 0) maxAutoPauseMinutes = 30;
         if (syncGraceHours <= 0) syncGraceHours = 48;
+        if (computerDays <= 0) computerDays = 30;
+        if (setupCodeMinutes <= 0) setupCodeMinutes = 10;
     }
 
     public boolean examFake() {

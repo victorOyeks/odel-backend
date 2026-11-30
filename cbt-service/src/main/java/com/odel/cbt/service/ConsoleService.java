@@ -45,6 +45,12 @@ public class ConsoleService {
     private final StringRedisTemplate redis;
     private final CbtClock clock;
     private final CbtProperties props;
+    private HallComputers computers;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setComputers(HallComputers computers) {
+        this.computers = computers;
+    }
 
     public ConsoleService(SlotRepository slots, SittingRepository sittings, CandidateRepository candidates, AttemptRepository attempts,
                           IncidentRepository incidents, Rooms rooms, HallService hall, Submitter submitter, com.odel.cbt.client.ExamClient exams,
@@ -176,6 +182,9 @@ public class ConsoleService {
         out.put("room", st.getRoomName());
         out.put("status", st.getStatus().name());
         out.put("hallLink", "/exam-hall?room=" + setup.getHallKey());
+        // the room's set-up computers (sign-in works only on them): the count here, the list at …/computers
+        int pcs = computers == null ? 0 : computers.count(st.getRoomId(), now);
+        out.put("computers", Map.of("count", pcs, "label", HallComputers.countLabel(pcs)));
         out.put("invigilators", st.invigilators().stream().map(u -> new Person(u, peers.name(u))).toList());
         ClockView roomClock = hall.clock(st, new Candidate(), null, now);
         out.put("clock", roomClock);

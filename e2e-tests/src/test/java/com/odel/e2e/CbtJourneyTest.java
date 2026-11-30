@@ -27,10 +27,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * does not. Mr Kayode Ojo (exam officer) timetables CSC 201 on Monday 9:00 (Ondo's student goes to Lagos, Lagos is one computer short so
  * the last student goes to a second slot), MTH 211 on Tuesday and CSC 205 at the same time (the MTH 211 students move to a special slot,
  * XO-08b); he publishes; Chidi has not paid (E-22). Mrs Bisi Ade seats Akure and gives Adeola A-14; slips with slip codes are emailed.
- * On the day (cbt-service's dev clock) Mr Dele Ojo (invigilator) runs Room 1: Adeola signs in with her slip code (wrong centre E-29,
+ * On the day (cbt-service's dev clock) Mr Dele Ojo (invigilator) runs Room 1. He sets up the hall computers with a setup code from the
+ * console first (the hall link alone signs nobody in; the dev master code is no setup code; the code runs out after 10 minutes). Adeola signs in with her slip code (wrong centre E-29,
  * too early, wrong code refused), answers 20, loses the internet for ten minutes and keeps answering, syncs on return (replays and
  * out-of-order batches change nothing), gets 15 minutes extra (E-31); Tunde has a power cut (E-30, time given back) and is moved to
- * A-15; Yemi signs in late and loses the internet when time is up (E-28): her answers arrive after the session ended (CO-06b, X-16b);
+ * A-15 (A-15's computer is set up too); A-15's computer is then removed while he writes there, he is told to move and carries on on a
+ * newly set-up one; Yemi signs in late and loses the internet when time is up (E-28): her answers arrive after the session ended (CO-06b, X-16b);
  * Sola never comes and is absent, then booked into a make-up with a new slip. Every answer is handed over exactly once. GST 201 is on
  * paper (attendance marked by the centre). Exam day at all centres (XO-10), report PDF/CSV, moving and cancelling a slot (B24).
  *
@@ -62,6 +64,8 @@ class CbtJourneyTest {
     final Map<String, Browser> students = new HashMap<>();
     String csc201Slot, csc201Special, mth211Slot, csc205Slot, csc205Special, gstSlot, room1Sitting, hallKey, lagosHallKey;
     final Map<String, String> slip = new HashMap<>(), token = new HashMap<>();
+    /** The hall computer the next hall call comes from (its secret, sent as X-Cbt-Computer); null = a computer that is not set up. */
+    String computer, computer15;
 
     // ------------------------------------------------------------------ helpers
 
@@ -183,13 +187,18 @@ class CbtJourneyTest {
         return m;
     }
 
-    /** The exam hall: no cookie, no CSRF header; the attempt token in X-Cbt-Token. */
+    /** The exam hall: no cookie, no CSRF header; the set-up computer's secret in X-Cbt-Computer, the attempt token in X-Cbt-Token. */
     Browser.Res hall(String method, String path, Object body, String tok) {
+        return hallOn(computer, method, path, body, tok);
+    }
+
+    Browser.Res hallOn(String pc, String method, String path, Object body, String tok) {
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(gw + path)).header("X-Odel-Host", host)
                     .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
             if (body != null) b.header("Content-Type", "application/json");
             if (tok != null) b.header("X-Cbt-Token", tok);
+            if (pc != null) b.header("X-Cbt-Computer", pc);
             HttpResponse<String> r = HttpClient.newHttpClient().send(b.build(), HttpResponse.BodyHandlers.ofString());
             return new Browser.Res(r.statusCode(), r.body(), null);
         } catch (Exception e) {
@@ -555,7 +564,40 @@ class CbtJourneyTest {
         assertThat(cons.at("/tiles/expected").asInt()).isEqualTo(4);
         assertThat(cons.get("freeSeats").toString()).contains("A-15").doesNotContain("A-03").doesNotContain("A-14");
 
+        // Hall computers (owner decision of 30 Nov 2026): the hall link alone signs nobody in
+        assertThat(cons.at("/computers/label").asText()).isEqualTo("No computers set up yet");
+        Browser.Res bare = hallOn(null, "GET", "/api/v1/cbt/hall/rooms/" + hallKey, null, null);
+        assertThat(error(bare, 403)).isEqualTo("computer_not_set_up");
+        assertThat(bare.json().get("message").asText()).isEqualTo("This computer is not set up for this room. Ask the invigilator to set it up.");
+        assertThat(bare.json().at("/room/room").asText()).isEqualTo("Room 1");
+        assertThat(error(hallOn(null, "POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0153", "slipCode", slip.get("adeola")), null), 403))
+                .as("the room key and her real slip code, from a computer that is not set up").isEqualTo("computer_not_set_up");
+        // Mr Ojo shows a setup code on the console; the hall computers type it (no staff sign-in on them)
+        JsonNode code = ok(deleB.post("/api/v1/cbt/console/sittings/" + room1Sitting + "/setup-code", Map.of()), 201);
+        assertThat(code.get("code").asText()).matches("[2-9A-HJKMNP-Z]{6}");
+        assertThat(code.get("display").asText()).isEqualTo(code.get("code").asText().substring(0, 3) + " " + code.get("code").asText().substring(3));
+        assertThat(code.get("validMinutes").asInt()).isEqualTo(10);
+        assertThat(error(kayodeB.post("/api/v1/cbt/console/sittings/" + room1Sitting + "/setup-code", Map.of()), 403)).as("the exam officer only watches").isEqualTo("read_only");
+        assertThat(error(hallOn(null, "POST", "/api/v1/cbt/hall/computers", Map.of("hallKey", hallKey, "setupCode", "159753"), null), 401))
+                .as("the dev master code is not a setup code").isEqualTo("wrong_setup_code");
+        JsonNode pc14 = ok(hallOn(null, "POST", "/api/v1/cbt/hall/computers", Map.of("hallKey", hallKey, "setupCode", code.get("display").asText().toLowerCase(), "label", "A-14"), null), 201);
+        assertThat(pc14.get("message").asText()).startsWith("This computer is set up for Akure Study Centre · Room 1 (A-14) until ");
+        assertThat(pc14.get("computerSecret").asText()).hasSizeGreaterThanOrEqualTo(43);
+        computer = pc14.get("computerSecret").asText();
+        computer15 = ok(hallOn(null, "POST", "/api/v1/cbt/hall/computers", Map.of("hallKey", hallKey, "setupCode", code.get("code").asText(), "label", "a15"), null), 201)
+                .get("computerSecret").asText();
+        JsonNode pcs = ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting + "/computers"), 200);
+        assertThat(pcs.get("label").asText()).isEqualTo("2 computers set up");
+        assertThat(pcs.at("/items/0/label").asText()).isEqualTo("A-14");
+        assertThat(pcs.at("/items/1/label").asText()).isEqualTo("A-15");
+        assertThat(ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting), 200).at("/computers/count").asInt()).isEqualTo(2);
+        // a Room 1 computer cannot open Lagos's room; Lagos's sitting reuses nothing of Room 1
+        assertThat(error(hall("GET", "/api/v1/cbt/hall/rooms/" + lagosHallKey, null, null), 403)).isEqualTo("computer_other_room");
+
         clock(nine.minus(Duration.ofMinutes(90)));
+        // the code has run out by then (10 minutes); the computers set up with it stay set up (30 days)
+        assertThat(error(hallOn(null, "POST", "/api/v1/cbt/hall/computers", Map.of("hallKey", hallKey, "setupCode", code.get("code").asText()), null), 401))
+                .isEqualTo("setup_code_expired");
         JsonNode room = ok(hall("GET", "/api/v1/cbt/hall/rooms/" + hallKey, null, null), 200);
         assertThat(room.get("message").asText()).isEqualTo("CSC 201 starts at 9:00 am. Sign-in opens at 8:00 am.");
         Browser.Res early = hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0153", "slipCode", slip.get("adeola")), null);
@@ -671,7 +713,8 @@ class CbtJourneyTest {
         assertThat(seat(moved, "A-15").get("state").asText()).isEqualTo("PAUSED");
         assertThat(error(hall("POST", "/api/v1/cbt/hall/sync", Map.of("events", List.of()), token.get("tunde")), 401)).isEqualTo("token_revoked");
         advance(120);
-        JsonNode atNew = ok(hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
+        // the move works only onto a set-up computer: A-15's
+        JsonNode atNew = ok(hallOn(computer15, "POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde")), null), 200);
         assertThat(atNew.path("seatNote").isMissingNode() || atNew.path("seatNote").isNull()).isTrue();
         assertThat(atNew.at("/clock/endsAtLabel").asText()).isEqualTo("10:36 am");
         token.put("tunde", atNew.get("token").asText());
@@ -695,7 +738,7 @@ class CbtJourneyTest {
         assertThat(on.get("rejected")).isEmpty();
         assertThat(on.get("ackedThrough").asInt()).isEqualTo(4);
         // signing in once more (another computer again) gives the same picture, now with seq 4
-        JsonNode again2 = ok(hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
+        JsonNode again2 = ok(hallOn(computer15, "POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
         token.put("tunde", again2.get("token").asText());
         assertThat(again2.get("lastSeq").asInt()).isEqualTo(4);
         assertThat(again2.get("nextSeq").asInt()).isEqualTo(5);
@@ -715,7 +758,7 @@ class CbtJourneyTest {
         assertThat(f2.get("rejected")).isEmpty();
         assertThat(f2.get("ackedThrough").asInt()).isEqualTo(8);
         assertThat(sync("tunde", List.of(flag(8, "q-o-9", false, tf)), 8, false, null).get("acked").toString()).as("a replayed seq changes nothing").isEqualTo("[8]");
-        JsonNode again3 = ok(hall("POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
+        JsonNode again3 = ok(hallOn(computer15, "POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde"), "seat", "A-15"), null), 200);
         token.put("tunde", again3.get("token").asText());
         assertThat(again3.get("lastSeq").asInt()).isEqualTo(8);
         assertThat(again3.get("nextSeq").asInt()).isEqualTo(9);
@@ -727,6 +770,28 @@ class CbtJourneyTest {
         assertThat(again3.at("/flagged/1/seq").asInt()).isEqualTo(8);
         JsonNode tundeSeat = seat(ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting), 200), "A-15");
         assertThat(tundeSeat.get("answered").asInt()).as("flags never count as answers").isEqualTo(3);
+
+        // A-15's computer is removed while Tunde writes on it (he signed in there last): it stops at once, he is told to move,
+        // his clock waits; on a newly set-up computer he carries on with every answer
+        assertThat(hallOn(computer15, "GET", "/api/v1/cbt/hall/rooms/" + hallKey, null, null).status()).isEqualTo(200);
+        JsonNode list = ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting + "/computers"), 200);
+        String pc15Id = list.at("/items/1/id").asText();
+        assertThat(list.at("/items/1/candidate/fullName").asText()).isEqualTo("Tunde Ajayi");
+        JsonNode removed = ok(deleB.post("/api/v1/cbt/console/sittings/" + room1Sitting + "/computers/" + pc15Id + "/remove", Map.of("reason", "Screen flickering")), 200);
+        assertThat(removed.get("message").asText()).startsWith("Computer A-15 removed. Tunde Ajayi was writing there: the clock is paused until Tunde signs in");
+        assertThat(removed.get("label").asText()).isEqualTo("1 computer set up");
+        assertThat(error(hallOn(computer15, "POST", "/api/v1/cbt/hall/sync", Map.of("events", List.of()), token.get("tunde")), 401)).isEqualTo("computer_removed");
+        assertThat(error(hallOn(computer15, "POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde")), null), 403))
+                .isEqualTo("computer_removed");
+        assertThat(seat(ok(deleB.get("/api/v1/cbt/console/sittings/" + room1Sitting), 200), "A-15").get("state").asText()).isEqualTo("PAUSED");
+        JsonNode code2 = ok(adeB.post("/api/v1/cbt/console/sittings/" + room1Sitting + "/setup-code", Map.of()), 201);
+        computer15 = ok(hallOn(null, "POST", "/api/v1/cbt/hall/computers", Map.of("hallKey", hallKey, "setupCode", code2.get("code").asText(), "label", "A-15"), null), 201)
+                .get("computerSecret").asText();
+        JsonNode back = ok(hallOn(computer15, "POST", "/api/v1/cbt/hall/sign-in", Map.of("hallKey", hallKey, "matricNumber", "WU/ODL/24/0155", "slipCode", slip.get("tunde")), null), 200);
+        token.put("tunde", back.get("token").asText());
+        assertThat(back.get("lastSeq").asInt()).isEqualTo(8);
+        assertThat(back.get("answers")).hasSize(3);
+        assertThat(back.at("/clock/endsAtLabel").asText()).isEqualTo("10:36 am");
 
         // E-31: 15 minutes for Adeola
         String adeolaId = seat(moved, "A-14").get("candidateId").asText();

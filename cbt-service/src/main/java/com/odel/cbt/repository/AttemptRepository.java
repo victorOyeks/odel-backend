@@ -42,6 +42,13 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     @Query("select a from Attempt a where a.examId = ?1")
     List<Attempt> forExam(UUID examId);
 
+    /** Attempts still being written on a hall computer (removing the computer stops them). */
+    @Query("select a from Attempt a where a.computerId = ?1 and a.status = com.odel.cbt.entity.Attempt.Status.IN_PROGRESS")
+    List<Attempt> inProgressOn(UUID computerId);
+
+    @Query("select a from Attempt a where a.computerId in ?1 and a.status = com.odel.cbt.entity.Attempt.Status.IN_PROGRESS")
+    List<Attempt> inProgressOn(Collection<UUID> computerIds);
+
     @Query("select count(a) from Attempt a where a.receiptCode = ?1")
     long receiptUsed(String code);
 }
