@@ -437,7 +437,7 @@ class DashboardsJourneyTest {
         assertThat(pdf.status()).isEqualTo(200);
         assertThat(pdf.body()).startsWith("%PDF-");
         JsonNode types = ok(adebayoB.get("/api/v1/reporting/reports"), 200);
-        assertThat(types.get("items").size()).isEqualTo(8);
+        assertThat(types.get("items").size()).isEqualTo(9); // B10 added ASSESSMENT_COMPLETION
         JsonNode preview = ok(adebayoB.get("/api/v1/reporting/reports/ENROLMENT?groupBy=CENTRE"), 200);
         assertThat(preview.get("title").asText()).isEqualTo("Enrolment by centre · " + sessionName + " · 1st semester");
         assertThat(preview.get("rows")).hasSize(2);
