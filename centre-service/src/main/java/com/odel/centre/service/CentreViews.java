@@ -91,10 +91,13 @@ public class CentreViews {
         cards.put("students", Map.of("count", c.all(), "filter", Map.of()));
         cards.put("feePaid", Map.of("count", c.paid(), "filter", Map.of("fee", "PAID")));
         cards.put("registered", Map.of("count", c.registered(), "filter", Map.of("registration", "REGISTERED")));
+        // Weekly active is reporting-service's number only (registered students active in 7 days), the same the director sees;
+        // without it the card stays empty rather than counting another way.
         Integer weekly = sum.map(ActivitySummary::weeklyActivePercent).orElse(null);
         Map<String, Object> active = new LinkedHashMap<>();
-        if (weekly != null) active.put("percent", weekly);
-        else if (l.activityAvailable() && c.all() > 0) active.put("percent", Math.round(100f * c.active() / c.all()));
+        if (weekly != null) {
+            active.put("percent", weekly);
+        }
         active.put("filter", Map.of("activity", "ACTIVE"));
         cards.put("active", active);
         int inactive = sum.map(ActivitySummary::inactive).orElse(c.inactive());
