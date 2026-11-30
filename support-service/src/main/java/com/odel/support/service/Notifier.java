@@ -36,7 +36,11 @@ public class Notifier {
         for (Notice notice : notices) {
             Recipient to = notice.to();
             Map<String, Object> vars = new HashMap<>(notice.vars());
-            vars.put("name", to.name() == null ? "there" : to.name());
+            String name = to.name();
+            if (name == null) {
+                name = "there";
+            }
+            vars.put("name", name);
             vars.put("url", portal + to.link());
             String email = to.email() == null || to.email().isBlank() ? null : to.email();
             messages.add(new Message(to.userId(), email, notice.template(), vars, to.link(), look));

@@ -112,6 +112,11 @@ a matric number not in the `AA/AAA/00/0000` format, and the courses `PUT /api/v1
 can be shown) or `csv` (no push: a portal file per batch). `POST /api/v1/dev/results/jobs/run {"now":"…"}` runs scheduled publishing (as if at that
 time) and the portal retry now. Anyone checks a statement at `GET /api/v1/public/results/verify/{code}` on the university's host.
 
+Support (B9): support-service routes tickets by the student's centre (academic staffing) and runs the 48-hour clock every 5 minutes
+(`ODEL_SUPPORT_JOB_INTERVAL`); in the dev profile `POST /api/v1/dev/support/tickets/{id}/age {"hours":49}` and `POST /api/v1/dev/support/sla/run`
+let the clock run out at once. The facilitator's messages are sent by centre-service (`ODEL_CENTRE_URL`), activity comes from reporting-service.
+Notification settings and the template editor live in notification-service. Contract: `docs/api-b9-support.md`.
+
 Reporting (B7) has no outside provider: reporting-service reads the other services every 15 minutes (`ODEL_REPORTING_REFRESH`, PT15M) and decides
 inactivity each night (`ODEL_REPORTING_NIGHTLY`, 02:00 Africa/Lagos); `ODEL_REPORTING_JOBS=false` stops both. Tutorial check-ins come from
 centre-service (`ODEL_CENTRE_URL`, :9313; while it is not running they count as none). In the dev profile `POST /api/v1/dev/reporting/refresh
@@ -149,7 +154,12 @@ tutorial and the inactive count (activity from reporting-service, or a stand-in 
 inactive students and to one student by email and bell, two computers out of service and one back (30 → 28 → 29), check-in by rotating
 QR and typed code with expired, not-on-the-list and closed refusals, an offline batch sent twice, "some not marked", a correction, a
 tutorial moved and cancelled, a profile change approved and one declined, the director messaging a lecturer with the HOD copied, and
-management reading and downloading but changing nothing).
+management reading and downloading but changing nothing). `SupportJourneyTest` (B9: a help search with no answer, Adeola's ticket to
+Mrs Ade and a ticket at a centre with no coordinator straight to the ODeL office, a coordinator answering within the 48 hours, moved up by hand
+and then by the clock job to the platform team with everyone told, a question that pauses the clock, fixed, closed with a rating, reopened
+within 7 days and refused after, the CSC 201 forum with a reply, a report and a hidden post, the facilitator messaging his inactive students
+through centre-service, a template edited with a preview and an unknown placeholder refused, forum reply emails turned off, and another
+university's ids refused).
 
 Load test for exam-service (papers and submissions under 500 candidates with 30% offline bursts, no build step):
 `java scripts/load/ExamLoad.java --gateway http://localhost:9300 --host <university host> --exam <published CBT exam id> --candidates 500 --offline 0.3`
