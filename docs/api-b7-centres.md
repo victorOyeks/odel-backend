@@ -124,7 +124,7 @@ Attendance %. `ids=a,b,c` exports only the ticked rows. Audited `CENTRE_STUDENTS
  "registration":{"registered":true,"semesterLabel","courses":[{"id","code","title","units"}],"units":18,"slipNumber"},
  "fee":{"status":"PAID","label":"Paid · 4 Dec 2026","reference":"WU-PF-88213","paidAt"},
  "activity":{…as in the list},
- "tutorials":{"held":3,"attended":2,"items":[{"sessionId","label":"MTH 211 tutorial · Sat 6 Feb","mark":"PRESENT|LATE|ABSENT|null"}]},
+ "tutorials":{"held":3,"attended":2,"items":[{"sessionId","label":"MTH 211 tutorial · Sat 6 Feb","startsAt","mark":"PRESENT|LATE|ABSENT|null"}]},
  "notes":[Note…]}
 ```
 A student of another centre → `403 not_your_centre`.
@@ -173,20 +173,25 @@ Session:
 - `notMarked` `ASK` (default) and some students still not marked → `409 some_not_marked` with `extra`
   `{"notMarked":5,"names":[…]}` "5 students are not marked. Mark them absent, or go back and mark them." (CD-06d). `ABSENT` marks
   them absent, `LEAVE` saves them as not marked.
-- → `{"session":Session,"message":"Attendance saved · 21 of 26"}`. Before the session's start → `409 not_started` "You can mark the
-  register once the tutorial has started." A cancelled session → `409 session_closed`.
-- Once saved, the register is read-only (CD-05d); a change is a correction (below). Audited `CENTRE_ATTENDANCE_SAVED`.
+- → `{"session":Session,"message":"Attendance saved · 19 of 26 present"}` (present + late of the list). More than an hour before the
+  start → `409 not_started` "You can mark the register from an hour before MTH 211 revision starts (Sat 13 Feb · 10:00 am)." A cancelled
+  session → `409 session_closed`. Saving also closes an open check-in.
+- Once saved, the register is read-only (CD-05d): saving again → `409 already_saved`; a change is a correction (below). Audited
+  `CENTRE_ATTENDANCE_SAVED`.
 - A student not on the list → `400 invalid` "Kola Obi is not on this tutorial's list."
 
 ### `POST /centre/sessions/{id}/attendance/offline` (CD-06b, offline then back) — idempotent
 `{"batchId":"uuid made by the browser","marks":[{"studentId","mark","markedAt":"…when it was ticked…"}],"save":false}`
 The same `batchId` sent again returns the first answer and changes nothing. A mark only replaces one made earlier (a later QR check-in
-is never overwritten by an older offline tick). With `save:true` the register is saved as with `PUT … notMarked:"LEAVE"`. →
-`{"batchId","applied":12,"ignored":2,"message":"Back online · attendance sent"}`.
+is never overwritten by an older offline tick; a time in the future counts as now, one more than an hour before the start as that hour);
+once the register is saved an offline mark only fills a student not yet marked. Students not on the list are ignored. With `save:true`
+the register is saved as with `PUT … notMarked:"LEAVE"`. → `{"batchId","applied":12,"ignored":2,"message":"Back online · attendance sent"}`.
+The same `batchId` for another session → `409 batch_reused`.
 
 ### `POST /centre/sessions/{id}/attendance/corrections` (CD-05d "Correct attendance")
-`{"studentId","mark":"PRESENT","reason":"Arrived after the register was taken"}` → the attendance. Reason required (`400`). Audited
-`CENTRE_ATTENDANCE_CORRECTED` with old and new.
+`{"studentId","mark":"PRESENT","reason":"Arrived after the register was taken"}` → the attendance. Reason required (`400`). Only for a
+saved register or a session that has ended (`409 not_saved` "The register is still open. Mark the student on the register and save it.");
+the same mark again → `409 no_change`. Audited `CENTRE_ATTENDANCE_CORRECTED` with old and new.
 
 ### `GET /centre/sessions/{id}/attendance/export?format=xlsx|pdf` → the register as a file.
 
@@ -199,13 +204,14 @@ is never overwritten by an older offline tick). With `save:true` the register is
 - `GET /centre/sessions/{id}/check-in` (poll every 3–5 s while shown) →
 ```json
 {"open":true,"token":"…","code":"K7Q2MX","codeLabel":"K7Q 2MX","url":"https://wesley.…/check-in?t=…",
- "expiresAt":"…","refreshInSeconds":14,"rotateSeconds":20,
+ "expiresAt":"…","refreshInSeconds":14,"rotateSeconds":20,"closesAt":"…","lateAfterMinutes":15,"lateFrom":"10:15 am",
  "checkedIn":22,"expected":26,"label":"22 of 26 checked in",
  "recent":[{"fullName","matricNumber","mark":"PRESENT|LATE","at","atLabel":"10:04"}],
  "refused":[{"name":"Kola Obi","matricNumber":"WU/ODL/25/0310","reason":"NOT_ON_LIST","label":"Not on this tutorial's list"}]}
 ```
-  Draw the QR from `url` (the phone's own camera opens the web page; CI-04 asks her to sign in first). Closed → `{"open":false,…}` with
-  no token.
+  Draw the QR from `url` (the phone's own camera opens the web page; CI-04 asks her to sign in first). Closed → `{"open":false,"closedAt",…}`
+  with no token. `checkedIn` counts present + late however marked; `recent` lists QR and typed-code check-ins, newest first. Only the
+  centre's coordinator and the ODeL admin see the QR.
 - `POST /centre/sessions/{id}/check-in/close` → the attendance (CD-06g). Audited `CENTRE_CHECK_IN_CLOSED`.
 
 ### Student (`STUDENT`)
@@ -227,9 +233,11 @@ is never overwritten by an older offline tick). With `save:true` the register is
 ## 7. Centre profile and change requests (CD-07, CD-07b, CD-07c; backlog D7 B17)
 
 ### `GET /centre/centres/{id}/profile` (CD-07)
-`{"centre":{"id","code","name","address","state","phone"},"coordinator":{"id","fullName"}|null,"rooms":[{"id","name","seats","computers",
-"working"}],"computers":{"total":70,"working":67},"openingHours":"Mon–Sat 8:00 am – 6:00 pm"|null,"powerBackup":"Generator, 20 kVA"|null,
-"requests":[ChangeRequest…]}` — the open request first, then the last five decided.
+`{"centre":{"id","code","name","phone"},"coordinator":{"id","fullName"}|null,"rooms":[{"id","name","seats","computers",
+"working"}],"computers":{"total":70,"working":67},"lastCheck":{"checkedOn","by","label":"Last checked 9 Feb by Bisi Ade"}|null,
+"openingHours":"Mon–Sat 8:00 am – 6:00 pm"|null,"powerBackup":"Generator, 20 kVA"|null,"requests":[ChangeRequest…]}` — the open requests
+first, then the last five decided. (The address is on academic-service's centre, `GET /academic/centres/{id}`; academic's internal
+reference does not carry it, so the web reads it there.)
 
 ChangeRequest: `{"id","field":"OPENING_HOURS|PHONE|POWER_BACKUP","fieldLabel":"Opening hours","current","proposed","reason",
 "status":"PENDING|APPROVED|DECLINED|WITHDRAWN","requestedBy","requestedAt","requestedLabel":"9 Feb","decidedBy"|null,"decidedAt"|null,
@@ -270,11 +278,13 @@ Nobody holds that place → `409 no_recipient` "MTH 211 has no lecturer this ses
 
 Message: `{"id","centre":{"id","name"}|null,"subject","body","from":{"name":"Mrs Bisi Ade","role":"Centre coordinator"},
 "audience":"3 students · inactive 14+ days"|"Prof. Kunle Ade (lecturer, MTH 211) · copy: Dr Bola Ojo (HOD)","sentAt","count":3,
-"delivery":{"sent":2,"queued":1,"failed":0},"message":"Message sent to 3 students"}`
+"delivery":{"sent":2,"queued":1,"failed":0,"notSent":0},"message":"Message sent to 3 students"}` (`notSent`: no email address, or an
+address notification-service records but never sends, such as a `.test` address on dev)
 
 - `GET /centre/messages?centreId=&page=&size=` → messages I can see (a coordinator: her centres'; the director and ODeL admin: all).
 - `GET /centre/messages/{id}` → Message + `"recipients":[{"name","matricNumber"|null,"role":"Student|Lecturer|HOD|Coordinator",
-  "copy":false,"email":"a•••@gmail.com","status":"QUEUED|SENT|FAILED|NO_EMAIL","error"|null}]` (status from notification-service, each time).
+  "copy":false,"email":"a•••@gmail.com","status":"QUEUED|SENT|FAILED|SKIPPED|NO_EMAIL","error"|null,"bell":true}]` (status from
+  notification-service, each time; `bell` = the person has an account, so the bell item was made).
 Audited `CENTRE_MESSAGE_SENT` (sender, audience, count; the body is in the message, not the audit row).
 
 ## 9. Payments at my centre (backlog D2 B26) — read-only

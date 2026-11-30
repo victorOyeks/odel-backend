@@ -316,7 +316,7 @@ public class MessageService {
                     list.add(x);
                 }
             }
-            out.put("delivery", Map.of("sent", sent, "queued", queued, "failed", failed, "noEmail", none));
+            out.put("delivery", Map.of("sent", sent, "queued", queued, "failed", failed, "notSent", none));
             if (withRecipients) out.put("recipients", list);
         }
         return out;

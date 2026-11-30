@@ -214,7 +214,7 @@ class AccessAndMessagesTest {
         when(peers.delivery(anyCollection())).thenReturn(Map.of(e1, new DeliveryStatus(e1, "SENT", null, Instant.now()),
                 e2, new DeliveryStatus(e2, "FAILED", "Mailbox full", null)));
         Map<String, Object> d = service.detail(m);
-        assertThat(d.get("delivery")).isEqualTo(Map.of("sent", 1, "queued", 0, "failed", 1, "noEmail", 0));
+        assertThat(d.get("delivery")).isEqualTo(Map.of("sent", 1, "queued", 0, "failed", 1, "notSent", 0));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rs = (List<Map<String, Object>>) d.get("recipients");
         assertThat(rs.get(0).get("email")).isEqualTo("a•••@x.test");
