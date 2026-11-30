@@ -18,6 +18,7 @@ project, one Spring Boot service per module, one Postgres database (a schema per
 | `exam-service` | 9310 | Exams: a question bank per course (topics, difficulty, single / several answers / true-false / theory with a marking guide, review, CSV or Excel import with a row report, the lock before the exam), exams per course and semester (CBT draw rules by topic and difficulty, a different paper per student drawn from a frozen snapshot, preview, publish; paper exams with a sealed question paper), objective answers marked on submission, theory marked anonymously by the lecturer, paper scores uploaded or typed with a row report, results per student for B6; papers and submissions for cbt-service (schema `exam`) |
 | `cbt-service` | 9311 | CBT and the exam timetable: slots by centre, room and time within working computers (centres with "Runs CBT"), carry-over clash check and special slots, eligibility (registered and fee paid), seats and exam slips with a slip code (kept only as a keyed hash), the exam hall (sign-in at the seat by matric number and slip code, the paper cached in the browser, answers synced by sequence number so nothing is lost or counted twice, the server's clock), the exam-day console for invigilators and coordinators, absentees and make-ups; hands finished attempts to exam-service for marking (schema `cbt`) |
 | `results-service` | 9312 | Results: a score sheet per course and semester (exam scores from exam-service, coursework typed or uploaded until B8), missing scores flagged never zero, totals, grades, GPA and CGPA from each programme's grading rules (read from academic-service, frozen on submission), the approval chain (HOD → faculty board → ODeL director → Senate, configurable; a return always goes to the lecturer), changes after submission (HOD, then the director's sign-off, then Senate notes it), publishing now or scheduled with holds for a conduct case or the university's request (never fees), statements with a verification code, carry-overs to registration, the university portal behind a `PortalGateway` (fake or CSV) with a log per record and retry, the student's results, CGPA history and progress (schema `results`) |
+| `centre-service` | 9313 | Study centres (B7): the coordinator's students with registration, fee and activity status (activity from reporting-service), search, filters and paging, a student's record and notes, Excel and PDF exports, in-person sessions (tutorials and paper exams) with a register (present, late, absent, the "some not marked" question, offline batches sent later, corrections with a reason) or a check-in QR that changes every 20 seconds (only listed students, once each, late after a set minute; a typed 6-character code without a camera), centre profile change requests approved by the ODeL office, messages by email and bell to students and (director) to lecturers, HODs and coordinators with delivery per recipient, payments at the centre read-only (schema `centre`) |
 | `common` | (library) | Errors, tenancy, sessions and security, audit log, signed file links, internal calls |
 | `e2e-tests` | (tests) | Each build phase's end-to-end journey, run against a running stack |
 
@@ -98,6 +99,11 @@ Exams have no outside provider. cbt-service fetches each candidate's paper and h
 dev profile the same calls are open at `/api/v1/dev/exam/{papers,submissions,absences}` (the journey and load tests use them), and
 `POST /api/v1/dev/exam/jobs/run` runs the "scripts ready" job now.
 
+Centres (B7): centre-service reads activity (last active, inactive after 14 days, attendance %) from reporting-service (`ODEL_REPORTING_URL`,
+:9314); when it is not running the centre lists still load with the activity columns empty. cbt-service keeps a fault per out-of-order seat,
+puts a computer back in service and records checks (capacity follows). `POST /api/v1/dev/centre/sessions/{id}/shift {"minutes":-30}` (dev
+profile) moves a session so check-in can be tried "now". Contract: `docs/api-b7-centres.md`.
+
 Results (B6) read exam scores from exam-service (`ODEL_EXAM_URL`, :9310) and class lists from registration-service; the grading rules stay in
 academic-service (`GET /internal/academic/grading`). The university portal is the fake locally and on dev (`ODEL_RESULTS_PORTAL_MODE=fake`: it rejects
 a matric number not in the `AA/AAA/00/0000` format, and the courses `PUT /api/v1/dev/results/portal {"unknownCourses":[…]}` names, so a retry
@@ -152,7 +158,7 @@ Never edit a shipped file: add the next numbered one. `common/.../000-app.sql` (
 ## Deploying (dev)
 
 Push `develop`: `.github/workflows/deploy-dev.yml` builds the changed services, copies the jars to the dev VPS and restarts
-them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, notification, gateway) with a health check and rollback. One-time box set-up:
+them in order (tenant, identity, academic, student, payment, registration, content, live, exam, cbt, results, centre, notification, gateway) with a health check and rollback. One-time box set-up:
 `scripts/vps/bootstrap-dev.sh` (database, schemas, `/opt/odel-dev/.env.dev`, systemd units, nginx, certificates).
 
 | What | Where |
