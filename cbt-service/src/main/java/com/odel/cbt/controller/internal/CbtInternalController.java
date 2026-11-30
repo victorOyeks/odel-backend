@@ -44,6 +44,24 @@ public class CbtInternalController {
         return computers.centreRooms(centreId);
     }
 
+    /**
+     * academic-service (B11, before a semester closes): exams whose answers are not all with exam-service yet (still writing, a hall
+     * holding unsynced answers, or not yet handed over) → {"items":[{"examId","attempts"}]}.
+     */
+    @GetMapping("/unsynced")
+    @Transactional(readOnly = true)
+    public Map<String, Object> unsynced() {
+        TenantContext.require();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Object[] row : attempts.notHandedOverByExam()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("examId", row[0]);
+            item.put("attempts", row[1]);
+            items.add(item);
+        }
+        return Map.of("items", items);
+    }
+
     @GetMapping("/attempts")
     @Transactional(readOnly = true)
     public Map<String, Object> attempts(@RequestParam UUID examId) {
