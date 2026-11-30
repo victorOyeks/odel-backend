@@ -28,4 +28,8 @@ public interface SessionRepository extends JpaRepository<CentreSession, UUID> {
 
     @Query("select s from CentreSession s where s.id in ?1")
     List<CentreSession> byIds(java.util.Collection<UUID> ids);
+
+    /** B11: the semester's scheduled tutorials that start after the close. */
+    @Query("select s from CentreSession s where s.semesterId = ?1 and s.startsAt > ?2 and s.kind = com.odel.centre.entity.CentreSession.Kind.TUTORIAL and s.status = com.odel.centre.entity.CentreSession.Status.SCHEDULED order by s.startsAt")
+    List<CentreSession> tutorialsAfter(UUID semesterId, Instant after);
 }
