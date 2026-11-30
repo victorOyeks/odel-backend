@@ -14,7 +14,6 @@ import com.odel.payment.repository.FeeSettingsRepository;
 import com.odel.payment.repository.FeeSettingsRepository.Settings;
 import com.odel.payment.repository.PaymentRepository;
 import com.odel.payment.repository.RefundRepository;
-import com.odel.payment.repository.SemesterFeeRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -25,7 +24,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -37,18 +35,16 @@ public class FeeService {
     private final PaymentRepository payments;
     private final RefundRepository refunds;
     private final FeeSettingsRepository settings;
-    private final SemesterFeeRepository semesterFees;
     private final PaymentProperties props;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
     public FeeService(FeeRepository fees, PaymentRepository payments, RefundRepository refunds, FeeSettingsRepository settings,
-                      SemesterFeeRepository semesterFees, PaymentProperties props, JdbcTemplate jdbc, Clock clock) {
+                      PaymentProperties props, JdbcTemplate jdbc, Clock clock) {
         this.fees = fees;
         this.payments = payments;
         this.refunds = refunds;
         this.settings = settings;
-        this.semesterFees = semesterFees;
         this.props = props;
         this.jdbc = jdbc;
         this.clock = clock;
@@ -74,30 +70,20 @@ public class FeeService {
                 null, null, null, null, null, null, null, null, null));
     }
 
-    /** A semester's fee in kobo: its own (B11, set when the semester was opened), else the university's. */
-    public long amountKobo(UUID semesterId) {
-        UUID tenantId = TenantContext.require();
-        Optional<Long> own = semesterFees.find(tenantId, semesterId);
-        if (own.isPresent()) {
-            return own.get();
-        }
-        return settings(tenantId).feeKobo();
-    }
-
     /** The student's fee for a semester, created on first sight. Call inside a transaction. */
     public Fee ensure(Student st, Semester sem) {
-        long amountKobo = amountKobo(sem.id());
+        Settings s = settings(TenantContext.require());
         Instant now = clock.instant();
         jdbc.update("""
                 insert into fees (id, tenant_id, student_id, user_id, semester_id, session_id, session_name, semester_number, amount_kobo,
                     status, created_at, updated_at)
                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_PAID', ?, ?) on conflict (tenant_id, student_id, semester_id) do nothing""",
                 UUID.randomUUID(), TenantContext.require(), st.id(), st.userId(), sem.id(), sem.sessionId(), sem.sessionName(), sem.number(),
-                amountKobo, Timestamp.from(now), Timestamp.from(now));
+                s.feeKobo(), Timestamp.from(now), Timestamp.from(now));
         Fee fee = fees.findByStudentIdAndSemesterId(st.id(), sem.id()).orElseThrow();
         // A changed fee applies to fees nobody has started paying.
-        if (fee.getStatus() == Fee.Status.NOT_PAID && fee.getAmountKobo() != amountKobo && payments.findByFeeIdOrderByCreatedAtDesc(fee.getId()).isEmpty()) {
-            fee.setAmountKobo(amountKobo);
+        if (fee.getStatus() == Fee.Status.NOT_PAID && fee.getAmountKobo() != s.feeKobo() && payments.findByFeeIdOrderByCreatedAtDesc(fee.getId()).isEmpty()) {
+            fee.setAmountKobo(s.feeKobo());
             fee.setUpdatedAt(now);
             fees.save(fee);
         }

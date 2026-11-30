@@ -31,7 +31,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,8 +38,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * B11: start the next session once the active session's 2nd semester is closed. Step 1 creates it as a draft with its dates and
- * fee and copies the staffing; step 2 shows what was copied (and what needs attention); step 3 previews the promotion; step 4
+ * B11: start the next session once the active session's 2nd semester is closed. Step 1 creates it as a draft with its dates (the fee
+ * is the provider's, shown read-only) and copies the staffing; step 2 shows what was copied (and what needs attention); step 3 previews the promotion; step 4
  * applies the promotion, makes the new session active and archives the old one. The promotion can be undone within 24 hours.
  */
 @Service
@@ -98,7 +97,7 @@ public class NextSessionService {
         this.clock = clock;
     }
 
-    // ---------------------------------------------------------------- step 1: dates and fee
+    // ---------------------------------------------------------------- step 1: dates
 
     /** The form: the active session, the draft if one was started, and suggested dates one year on. */
     public NextView form() {
@@ -121,8 +120,8 @@ public class NextSessionService {
     }
 
     /**
-     * Creates the next session as a draft (or changes the draft's dates when it exists), copies the staffing the first time, and
-     * sets the new 1st semester's fee (default: the last semester's). 409 while the active session's 2nd semester is open.
+     * Creates the next session as a draft (or changes the draft's dates when it exists), copies the staffing the first time, and records
+     * the fee in force for the new 1st semester (the provider's setting). 409 while the active session's 2nd semester is open.
      */
     public NextView create(NextIn in, AuditService.Actor actor) {
         AcademicSession active = activeSession();
@@ -146,7 +145,7 @@ public class NextSessionService {
             CopyResult copied = staffing.copy(new CopyIn(active.getId(), draftId), actor);
             markStartedFrom(draftId, active.getId(), copied);
         }
-        setFirstSemesterFee(draftId, in.fee(), activeSemesters, actor);
+        snapshotFirstSemesterFee(draftId, actor);
         return form();
     }
 
@@ -160,18 +159,10 @@ public class NextSessionService {
         });
     }
 
-    private void setFirstSemesterFee(UUID draftId, BigDecimal fee, List<Semester> activeSemesters, AuditService.Actor actor) {
-        BigDecimal amount = fee;
-        if (amount == null) {
-            FeeView last = lastFee(activeSemesters);
-            if (last == null) {
-                return;
-            }
-            amount = last.amount();
-        }
+    private void snapshotFirstSemesterFee(UUID draftId, AuditService.Actor actor) {
         for (Semester semester : semestersOf(draftId)) {
             if (semester.getNumber() == 1) {
-                payments.setFee(semester.getId(), amount, actor.name());
+                payments.snapshot(semester.getId(), actor.name());
             }
         }
     }
@@ -682,7 +673,7 @@ public class NextSessionService {
         return date.plusYears(1);
     }
 
-    /** The active session's last semester's fee: the default for the new 1st semester. */
+    /** The platform fee (the provider's setting, read-only), as payment-service gives it for the active session's last semester. */
     private FeeView lastFee(List<Semester> activeSemesters) {
         if (activeSemesters.isEmpty()) {
             return null;

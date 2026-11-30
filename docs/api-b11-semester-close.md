@@ -4,13 +4,17 @@ There is no Figma design for B11: this contract defines the flow. Same conventio
 `X-Odel-Host` on every call, CSRF header on every non-GET, errors `{"error","message","fields"}`, dates `YYYY-MM-DD` (Africa/Lagos),
 times ISO-8601. Ids from another university → `404`.
 
+**The fee is the provider's.** The platform fee (₦15,000 per semester by default, with the provider's and the university's subaccount
+shares) is set only by the provider in payment-service's fee settings (console). The director and the ODeL admin never set or change it:
+every B11 screen shows it read-only (`amountLabel`), and a `fee` sent in a request body is ignored.
+
 The flow lives in **academic-service** (it owns sessions and semesters). It asks the other services through small internal endpoints
 (section 8) and tells students and staff by email and the in-app bell (owner: no SMS, no WhatsApp).
 
 ```
 1st semester:  close check → preview → close          (director)
-2nd semester:  open (dates, window, fee) → students register (carry-overs pinned) → close check → preview → close
-next session:  dates + fee → copy review → promotion preview → start          (undo within 24 hours)
+2nd semester:  open (dates, window; the fee is shown read-only) → students register (carry-overs pinned) → close check → preview → close
+next session:  dates → copy review → promotion preview → start          (undo within 24 hours)
 ```
 
 ## Who may call
@@ -117,20 +121,20 @@ The read-only notice for coordinators, lecturers and everyone else: `{"semester"
 ### `GET /academic/semesters/{id}/open` (the form)
 ```json
 {"semester":{…},"previous":{… the 1st semester},"registration":{"opensOn","closesOn","lateClosesOn"}|null,
- "fee":{"amount":15000,"amountLabel":"₦15,000"},"previousFee":{"amount":15000,"amountLabel":"₦15,000"},
+ "fee":{"amount":15000,"amountLabel":"₦15,000"},
  "canOpen":true,"reason":null,"openedAt":null,"openedByName":null}
 ```
 `canOpen:false` with `reason`: "Close the 1st semester of 2026/2027 before opening the 2nd." · "Only the 2nd semester is opened here. A new
 session's 1st semester opens with Start the next session." · "… is already closed." · "… is not the active session."
 
 ### `POST /academic/semesters/{id}/open`
-`{"startsOn":"2027-03-15","endsOn":"2027-07-30","registration":{"opensOn":"2027-03-01","closesOn":"2027-03-15","lateClosesOn":null},"fee":15000,"confirm":true}`
-→ the form as saved. `fee` (naira) is optional: it defaults to the 1st semester's. Each semester has its own fee, payment and receipt.
+`{"startsOn":"2027-03-15","endsOn":"2027-07-30","registration":{"opensOn":"2027-03-01","closesOn":"2027-03-15","lateClosesOn":null},"confirm":true}`
+→ the form as saved. `fee` is the university's current fee from the provider's settings (read-only; a `fee` in the body is ignored).
+payment-service keeps a snapshot of it against the semester for the record. Each semester has its own fee record, payment and receipt.
 - `409 cannot_open` with the reason above; `400 confirm_needed`.
-- `400 invalid` with `fields` (`startsOn`, `endsOn`, `registration.opensOn`, `registration.closesOn`, `registration.lateClosesOn`, `fee`): the
+- `400 invalid` with `fields` (`startsOn`, `endsOn`, `registration.opensOn`, `registration.closesOn`, `registration.lateClosesOn`): the
   Sessions & semesters rules ("Registration must close before the second semester ends (30 Jul 2027).", "The second semester must start after
-  the first one ends (…)."), and the fee: "The fee must be between ₦1,000 and ₦1,000,000." / "The fee cannot be below ₦3,000. Ask the provider
-  if it must be lower." (below the centre's share). `409 overlap` when the dates run into another session.
+  the first one ends (…)."). `409 overlap` when the dates run into another session.
 - Audited `SEMESTER_OPENED`; students get `semester.opened` (dates and fee). Opening again changes the dates and fee.
 
 Registration then opens on its own on `opensOn`. Each student's open carry-overs **for courses that run in this semester** are on her list,
@@ -142,19 +146,20 @@ ticked and locked (registration-service already pins them; nothing to call).
 
 One call per wizard step, then a confirm.
 
-### Step 1 · `GET /academic/sessions/next` (form) · `POST /academic/sessions/next` (save)
+### Step 1 · `GET /academic/sessions/next` (form) · `POST /academic/sessions/next` (save the dates)
 ```json
 {"from":<session as in GET /academic/sessions>,"draft":<the next session>|null,"canStart":true,"reason":null,
  "suggestedName":"2027/2028","suggestedSemesters":[{"number":1,"startsOn","endsOn","registration":{…}},{"number":2,…}],
  "fee":{"amount":15000,"amountLabel":"₦15,000"}}
 ```
-`suggested*` are the active session's dates one year on; `fee` is the last semester's (the default for the new 1st semester).
+`suggested*` are the active session's dates one year on; `fee` is the provider's fee, read-only.
 `canStart:false` with "Close the 2nd semester of 2026/2027 before starting the next session." while it is open.
 
-`POST` `{"name":"2027/2028","semesters":[{"number":1,"startsOn","endsOn","registration":{"opensOn","closesOn","lateClosesOn"}},{"number":2,"startsOn","endsOn"}],"fee":15000}`
+`POST` `{"name":"2027/2028","semesters":[{"number":1,"startsOn","endsOn","registration":{"opensOn","closesOn","lateClosesOn"}},{"number":2,"startsOn","endsOn"}]}`
 → the form with `draft` set. The first call creates the session as `DRAFT` and **copies the staffing** (lecturers, facilitators, exam
 officers, coordinators; the Staffing copy rules: only empty places, suspended people or people without the role are skipped). Calling again
-changes the draft's dates and fee; it never makes a second session. The new 1st semester's fee is set (`fee` or the last semester's).
+changes the draft's dates; it never makes a second session. A snapshot of the fee in force is recorded for the new 1st semester (a
+`fee` in the body is ignored).
 - `409 second_semester_open`; `400 invalid` with `fields` (`name`, `semesters[0].startsOn`, …: both semesters' dates and the 1st semester's
   registration window are required); `409 name_taken`, `409 overlap` (Sessions & semesters).
 
@@ -233,12 +238,13 @@ Start again applies the promotion again (worked out afresh). → the promotion w
 - **Earlier fee not paid**: a student who registered for an earlier semester whose fee is still `NOT_PAID` (a reversal, or the block was off)
   → `blocked.code:"earlier_fee_not_paid"`, submit `402 earlier_fee_not_paid` "Pay the ₦15,000 platform fee for 2026/2027 · 1st semester
   first: you registered for that semester but its fee is not paid. Registration opens as soon as it is confirmed." (`payPath:"/payments"`).
-- The fee in `GET /registration/me` gains `amountLabel` ("₦15,000", the semester's own fee) while it is not paid, and the `fee_not_paid` and
+- The fee in `GET /registration/me` gains `amountLabel` ("₦15,000", the provider's fee) while it is not paid, and the `fee_not_paid` and
   `earlier_fee_not_paid` messages use it (without it when payment-service cannot say: "Pay the platform fee for … first.").
 
 ## 7. Payments (payment-service)
-Each semester may have its own fee (`semester_fees`); without one it is the university's fee. A fee nobody has started paying follows a
-changed amount. Staff never see the split.
+What a student pays for any semester is the university's fee from the provider's fee settings (unchanged from B2). `semester_fees` only
+keeps a snapshot of that fee taken when a semester is opened or a session started, for the record; it never changes what anyone pays.
+Staff never see the split.
 
 ## 8. Internal endpoints added (`/internal/**`, `X-Internal-Key`, university in `X-Odel-Tenant-Id`)
 
@@ -250,7 +256,7 @@ changed amount. Staff never see the split.
 | live | `GET /internal/live/semesters/{id}/upcoming?after=` · `POST …/cancel-upcoming` `{"after","message","byName"}` | `{"classes","courses":[]}` · `{"cancelled"}` |
 | centre | `GET /internal/centre/semesters/{id}/upcoming?after=` · `POST …/cancel-upcoming` `{"after","reason"}` | `{"tutorials","centres":[]}` · `{"cancelled"}` (tutorials only) |
 | content | `POST /internal/content/semesters/{id}/archive` | `{"archived"}` |
-| payment | `GET /internal/payments/semesters/{id}/fee` · `PUT …` `{"amount","setByName"}` | `{"semesterId","amount","amountLabel","own"}` |
+| payment | `GET /internal/payments/semesters/{id}/fee` · `POST …/fee-snapshot` `{"byName"}` | `{"semesterId","amount","amountLabel"}` (the provider's fee; the POST records a snapshot) |
 | student | `POST /internal/students/promotions` `{"items":[{"studentId","level","status"}],"reason","actorUserId","actorName"}` | `{"changed"}` (one batch; status changes in the history) |
 | academic | `GET /internal/academic/semesters`, `/calendar`, `/semesters/{id}` | each semester now has `status` (`OPEN`/`CLOSED`); the current semester skips closed ones |
 
@@ -265,7 +271,7 @@ Dev profile: `POST /api/v1/dev/academic/promotions/{id}/backdate` `{"hours":25}`
 |---|---|---|
 | `semester.closed` | students (active, with an account) | `name, semesterLabel, closedOn, cancelledNote, nextStep, url` |
 | `semester.closed_staff` | every staff member not suspended | `name, semesterLabel, closedOn, closedBy, cancelledNote, url` |
-| `semester.opened` | students | `name, semesterLabel, opensOn, closesOn, fee, url` |
+| `semester.opened` | students | `name, semesterLabel, opensOn, closesOn, fee (the provider's), url` |
 | `session.started` | students promoted or kept at their level | `name, sessionName, outcome, nextStep, url` |
 | `session.graduated` | students who graduate | `name, programme, degreeClass, url` |
 
@@ -281,8 +287,8 @@ Audit actions: `SEMESTER_CLOSED`, `SEMESTER_OPENED`, `SESSION_STARTED`, `PROMOTI
 | **Close page** step 1 Checklist: one row per item (state icon, title, message, count, "Open" → `link`, expandable `list`) | `GET /academic/semesters/{id}/close-check` |
 | Close step 2 Preview: what will happen (effects as plain sentences), the blocking items if any | `POST /academic/semesters/{id}/close?preview=true` |
 | Close step 3 Confirm: tick box, "Close the semester"; result page; already closed | `POST /academic/semesters/{id}/close` `{"confirm":true}` |
-| **Open the 2nd semester**: dates, registration window, fee (pre-filled with the 1st semester's), confirm | `GET` / `POST /academic/semesters/{id}/open` |
-| **Next-session wizard** 1 Dates & fee (pre-filled with `suggested*`, `fee`) | `GET` / `POST /academic/sessions/next` |
+| **Open the 2nd semester**: dates, registration window, the fee shown read-only (no field to change it), confirm | `GET` / `POST /academic/semesters/{id}/open` |
+| **Next-session wizard** 1 Dates (pre-filled with `suggested*`; `fee` shown read-only) | `GET` / `POST /academic/sessions/next` |
 | 2 Copy review (counts, needs attention with "Fix" → Staffing with the new `sessionId`, grading and roles lines) | `GET /academic/sessions/{id}/copy-review` |
 | 3 Promotion preview (table by programme and level, exceptions list with paging and live search left to the web on the page) | `GET /academic/sessions/{id}/promotion?page=&size=` |
 | 4 Confirm and the result (undo until …) | `POST /academic/sessions/{id}/start`; `POST /academic/promotions/{id}/undo` |

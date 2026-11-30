@@ -17,6 +17,6 @@ public interface FeeStatusClient {
     /** Many students at once (A-07); empty when the bulk call is not available. */
     Map<UUID, FeeStatus> statuses(UUID semesterId, List<UUID> studentIds);
 
-    /** B11: the semester's fee as words ("₦15,000"; each semester may have its own); null when it cannot be told. */
+    /** B11: the semester's fee as words ("₦15,000", the provider's fee); null when it cannot be told. */
     String amountLabel(UUID semesterId);
 }

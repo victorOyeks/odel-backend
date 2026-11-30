@@ -38,7 +38,7 @@ public class InternalService {
 
     private FeeStatus status(UUID studentId, Semester sem, Fee fee, Payment open) {
         if (fee == null) {
-            long kobo = feeService.amountKobo(sem.id());
+            long kobo = feeService.settings(TenantContext.require()).feeKobo();
             return new FeeStatus(studentId, sem.id(), sem.label(), "NOT_PAID", "NOT_PAID", false, null, null, Money.naira(kobo));
         }
         String s = FeeLedger.effectiveStatus(fee, open);

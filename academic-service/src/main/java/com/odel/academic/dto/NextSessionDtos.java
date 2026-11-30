@@ -17,14 +17,14 @@ public final class NextSessionDtos {
 
     // ---------------------------------------------------------------- step 1: dates and fee
 
-    /** fee: the new 1st semester's fee in naira; null keeps the last semester's. */
-    public record NextIn(String name, List<SemesterIn> semesters, BigDecimal fee) {}
+    /** No fee: the platform fee is the provider's setting (a "fee" sent here is ignored). */
+    public record NextIn(String name, List<SemesterIn> semesters) {}
 
     public record FeeView(BigDecimal amount, String amountLabel) {}
 
     /**
      * from: the active session; draft: the next session once created (null before). canStart false with reason while the active
-     * session's 2nd semester is open. suggested*: one year on from the active session, for the empty form.
+     * session's 2nd semester is open. suggested*: one year on from the active session, for the empty form. fee: the provider's fee, read-only.
      */
     public record NextView(
             SessionView from,

@@ -71,8 +71,8 @@ public final class CloseDtos {
 
     public record TutorialsUpcoming(int tutorials, List<String> centres) {}
 
-    /** payment-service GET /internal/payments/semesters/{id}/fee. Only the amount, never the split. */
-    public record SemesterFee(UUID semesterId, BigDecimal amount, String amountLabel, boolean own) {}
+    /** payment-service GET /internal/payments/semesters/{id}/fee: the provider's fee. Only the amount, never the split. */
+    public record SemesterFee(UUID semesterId, BigDecimal amount, String amountLabel) {}
 
     /** student-service GET /internal/students/roster. */
     public record StudentRef(
@@ -167,17 +167,17 @@ public final class CloseDtos {
 
     public record RegistrationIn(LocalDate opensOn, LocalDate closesOn, LocalDate lateClosesOn) {}
 
-    public record OpenIn(LocalDate startsOn, LocalDate endsOn, RegistrationIn registration, BigDecimal fee, Boolean confirm) {}
+    /** No fee: the platform fee is the provider's setting (a "fee" sent here is ignored). */
+    public record OpenIn(LocalDate startsOn, LocalDate endsOn, RegistrationIn registration, Boolean confirm) {}
 
     public record FeeView(BigDecimal amount, String amountLabel) {}
 
-    /** The form (GET) and the result (POST). canOpen false with reason while the 1st semester is still open. */
+    /** The form (GET) and the result (POST); fee is the provider's, read-only. canOpen false with reason while the 1st semester is open. */
     public record OpenView(
             SemesterRef semester,
             SemesterRef previous,
             RegistrationIn registration,
             FeeView fee,
-            FeeView previousFee,
             boolean canOpen,
             String reason,
             Instant openedAt,

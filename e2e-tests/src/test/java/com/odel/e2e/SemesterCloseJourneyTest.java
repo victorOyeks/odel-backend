@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Journey: four students register and pay for the 1st semester (Kemi's payment is later reversed). CSC 201 is published; the close
  * check blocks on STA 201's unpublished sheet; a lecturer and management cannot close; STA 201 is published; the preview counts the
  * carry-overs and the tutorial planned after the close; the director closes (and closing again is already_closed): content is
- * archived, the tutorial cancelled, registrations frozen, everyone told. The 2nd semester opens with its dates and the 1st semester's
- * fee; Adeola's failed STA 201 waits as a carry-over (for the next 1st semester, where the course runs); Kemi cannot register until
+ * archived, the tutorial cancelled, registrations frozen, everyone told. The 2nd semester opens with its dates (the fee is the provider's,
+ * read-only); Adeola's failed STA 201 waits as a carry-over (for the next 1st semester, where the course runs); Kemi cannot register until
  * both fees are paid. The 2nd semester's results are published; the next session cannot start while it is open; it closes. The next
  * session is started: dates, the copy review (CSC 301 needs a lecturer), the promotion preview (Adeola 200L → 300L, Tola on
  * probation stays, Tunde graduates), confirm; undo within 24 hours and start again; an undo after 24 hours is refused. The new session
@@ -428,20 +428,21 @@ class SemesterCloseJourneyTest {
         assertThat(error(directorB.post("/api/v1/academic/semesters/" + first + "/open", Map.of("confirm", true)), 409)).isEqualTo("cannot_open");
         JsonNode form = ok(directorB.get("/api/v1/academic/semesters/" + second + "/open"), 200);
         assertThat(form.get("canOpen").asBoolean()).isTrue();
-        assertThat(form.at("/previousFee/amountLabel").asText()).isEqualTo("₦15,000");
+        assertThat(form.at("/fee/amountLabel").asText()).as("the provider's fee, read-only").isEqualTo("₦15,000");
 
         Map<String, Object> open = new LinkedHashMap<>();
         open.put("startsOn", today.plusDays(40).toString());
         open.put("endsOn", today.plusDays(160).toString());
         open.put("registration", Map.of("opensOn", today.minusDays(1).toString(), "closesOn", today.plusDays(5).toString()));
         open.put("confirm", true);
+        open.put("fee", 9000);
         Map<String, Object> tooLate = new LinkedHashMap<>(open);
         tooLate.put("registration", Map.of("opensOn", today.toString(), "closesOn", today.plusDays(200).toString()));
         assertThat(ok(directorB.post("/api/v1/academic/semesters/" + second + "/open", tooLate), 400).at("/fields/registration.closesOn").asText())
                 .startsWith("Registration must close before the second semester ends");
         assertThat(error(managementB.post("/api/v1/academic/semesters/" + second + "/open", open), 403)).isEqualTo("read_only");
         JsonNode opened = ok(directorB.post("/api/v1/academic/semesters/" + second + "/open", open), 200);
-        assertThat(opened.at("/fee/amountLabel").asText()).as("the 1st semester's fee by default").isEqualTo("₦15,000");
+        assertThat(opened.at("/fee/amountLabel").asText()).as("a fee sent by the university is ignored").isEqualTo("₦15,000");
         assertThat(opened.at("/registration/opensOn").asText()).isEqualTo(today.minusDays(1).toString());
         assertThat(opened.get("openedByName").asText()).isEqualTo("Dr Ronke Afolabi");
 
@@ -513,7 +514,7 @@ class SemesterCloseJourneyTest {
         assertThat(form.get("canStart").asBoolean()).isTrue();
         assertThat(form.get("suggestedName").asText()).isEqualTo(nextName);
         assertThat(form.at("/fee/amountLabel").asText()).isEqualTo("₦15,000");
-        Map<String, Object> nextIn = Map.of("name", nextName, "semesters", List.of(
+        Map<String, Object> nextIn = Map.of("name", nextName, "fee", 9000, "semesters", List.of(
                 semesterIn(1, today.plusDays(170), today.plusDays(290), today.minusDays(1), today.plusDays(5)),
                 semesterIn(2, today.plusDays(300), today.plusDays(420), null, null)));
         assertThat(error(belloB.post("/api/v1/academic/sessions/next", nextIn), 403)).isEqualTo("forbidden");
@@ -521,6 +522,7 @@ class SemesterCloseJourneyTest {
         nextSessionId = created.at("/draft/id").asText();
         nextFirst = created.at("/draft/semesters/0/id").asText();
         assertThat(created.at("/draft/status").asText()).isEqualTo("DRAFT");
+        assertThat(created.at("/fee/amountLabel").asText()).as("a fee sent by the university is ignored").isEqualTo("₦15,000");
         // Sending step 1 again changes the draft's dates; it never makes a second session.
         assertThat(ok(directorB.post("/api/v1/academic/sessions/next", nextIn), 200).at("/draft/id").asText()).isEqualTo(nextSessionId);
 

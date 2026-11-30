@@ -176,7 +176,7 @@ public class RegistrationService {
                 + " first. Registration opens as soon as it is confirmed.");
     }
 
-    /** "₦15,000 platform fee" when the semester's amount is known (each semester may have its own), else "platform fee". */
+    /** "₦15,000 platform fee" when payment-service gives the amount (the provider's fee), else "platform fee". */
     static String feeWords(FeeView fee) {
         if (fee.amountLabel() == null) {
             return "platform fee";

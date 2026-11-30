@@ -17,14 +17,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
 
 /**
- * B11: open the 2nd semester once the 1st is closed: its dates, its registration window and its fee (per semester, defaulting to the
- * 1st semester's). Registration then opens on its own, with each student's carry-overs for the semester already on her list.
+ * B11: open the 2nd semester once the 1st is closed: its dates and its registration window. The platform fee is the provider's setting
+ * (shown read-only; a snapshot is recorded at the opening). Registration then opens on its own, with each student's carry-overs for the
+ * semester already on her list.
  */
 @Service
 public class SemesterOpenService {
@@ -48,19 +48,13 @@ public class SemesterOpenService {
         this.clock = clock;
     }
 
-    /** The form: the semester's dates and window as they are, its fee and the 1st semester's, and whether it can be opened now. */
+    /** The form: the semester's dates and window as they are, the fee (read-only), and whether it can be opened now. */
     public OpenView form(UUID semesterId) {
         SemesterCloseService.Loaded loaded = load(semesterId);
-        Semester previous = first(loaded);
-        FeeView fee = feeOf(semesterId);
-        FeeView previousFee = null;
-        if (previous != null) {
-            previousFee = feeOf(previous.getId());
-        }
-        return view(loaded, previous, fee, previousFee);
+        return view(loaded, first(loaded), feeOf(semesterId));
     }
 
-    /** Saves the dates and window, sets the fee (default: the 1st semester's), audits and tells the students when registration opens. */
+    /** Saves the dates and window, records the fee in force, audits and tells the students when registration opens. */
     public OpenView open(UUID semesterId, OpenIn in, AuditService.Actor actor) {
         SemesterCloseService.Loaded loaded = load(semesterId);
         String problem = whyNot(loaded);
@@ -68,16 +62,12 @@ public class SemesterOpenService {
             throw new ApiException(HttpStatus.CONFLICT, "cannot_open", problem);
         }
         if (in == null || !Boolean.TRUE.equals(in.confirm())) {
-            throw ApiException.fields(HttpStatus.BAD_REQUEST, "confirm_needed", "Tick the box to confirm the dates and the fee.",
+            throw ApiException.fields(HttpStatus.BAD_REQUEST, "confirm_needed", "Tick the box to confirm the dates.",
                     Map.of("confirm", "Tick the box to confirm."));
         }
         Semester previous = first(loaded);
         checkDates(loaded, previous, in);
-        BigDecimal amount = in.fee();
-        if (amount == null) {
-            amount = previousAmount(previous);
-        }
-        SemesterFee fee = payments.setFee(semesterId, amount, actor.name());
+        SemesterFee fee = payments.snapshot(semesterId, actor.name());
         Semester saved = saveDates(semesterId, in, actor);
         SemesterCloseService.Loaded after = load(saved.getId());
         String label = SemesterCloseService.label(after);
@@ -86,8 +76,7 @@ public class SemesterOpenService {
                         + ", fee " + fee.amountLabel(), null, Map.of("fee", fee.amount())));
         notifier.semesterOpened(notifier.people(), label, SessionDates.DAY.format(saved.getRegOpensOn()),
                 SessionDates.DAY.format(saved.getRegClosesOn()), fee.amountLabel());
-        FeeView feeView = new FeeView(fee.amount(), fee.amountLabel());
-        return view(after, previous, feeView, feeOf(previous.getId()));
+        return view(after, previous, new FeeView(fee.amount(), fee.amountLabel()));
     }
 
     // ---------------------------------------------------------------- steps
@@ -185,15 +174,6 @@ public class SemesterOpenService {
         });
     }
 
-    /** The 1st semester's fee: the default for the 2nd. */
-    private BigDecimal previousAmount(Semester previous) {
-        FeeView previousFee = feeOf(previous.getId());
-        if (previousFee == null) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", "Part of the platform is restarting. Try again in a minute.");
-        }
-        return previousFee.amount();
-    }
-
     private FeeView feeOf(UUID semesterId) {
         try {
             SemesterFee fee = payments.fee(semesterId);
@@ -204,7 +184,7 @@ public class SemesterOpenService {
         }
     }
 
-    private static OpenView view(SemesterCloseService.Loaded loaded, Semester previous, FeeView fee, FeeView previousFee) {
+    private static OpenView view(SemesterCloseService.Loaded loaded, Semester previous, FeeView fee) {
         Semester semester = loaded.semester();
         RegistrationIn registration = null;
         if (semester.getRegOpensOn() != null) {
@@ -220,7 +200,6 @@ public class SemesterOpenService {
                 previousRef,
                 registration,
                 fee,
-                previousFee,
                 reason == null,
                 reason,
                 semester.getOpenedAt(),
