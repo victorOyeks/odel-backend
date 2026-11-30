@@ -307,10 +307,10 @@ public class AssessmentService {
             problems.put("opensAt", "Choose when it opens.");
         }
         if (in.closesAt() == null) {
-            problems.put("closesAt", assessment.isQuiz() ? "Choose when it closes." : "Choose the due date.");
+            problems.put("closesAt", "Choose when it closes (an assignment's due date).");
         }
         if (in.opensAt() != null && in.closesAt() != null && !in.closesAt().isAfter(in.opensAt())) {
-            problems.put("closesAt", assessment.isQuiz() ? "It must close after it opens." : "The due date must come after it opens.");
+            problems.put("closesAt", "It must close (or be due) after it opens.");
         }
         if (assessment.isQuiz()) {
             checkQuizSettings(in, problems);
@@ -641,7 +641,7 @@ public class AssessmentService {
     List<String> publishProblems(Assessment assessment) {
         List<String> problems = new ArrayList<>();
         if (!assessment.getClosesAt().isAfter(clock.instant())) {
-            problems.add(assessment.isQuiz() ? "The close date has passed: choose a later one." : "The due date has passed: choose a later one.");
+            problems.add("The close or due date has passed: choose a later one.");
         }
         if (assessment.isQuiz()) {
             if (quizQuestions.forQuiz(assessment.getId()).isEmpty()) {
@@ -661,12 +661,19 @@ public class AssessmentService {
             Map<String, Object> vars = new LinkedHashMap<>();
             vars.put("courseCode", assessment.getCourseCode());
             vars.put("title", assessment.getTitle());
-            vars.put("kind", assessment.isQuiz() ? "quiz" : "assignment");
+            vars.put("kind", kindWord(assessment));
             vars.put("opens", Labels.at(assessment.getOpensAt()));
             vars.put("closes", Labels.at(assessment.getClosesAt()));
             messages.add(new Notifier.ToStudent(student.studentId(), student.userId(), "assessment.published", vars, Notifier.studentLink(assessment.getId())));
         }
         notifier.toStudents(messages);
+    }
+
+    private static String kindWord(Assessment assessment) {
+        if (assessment.isQuiz()) {
+            return "quiz";
+        }
+        return "assignment";
     }
 
     /** Close early (AB-01d): no more attempts or uploads. */

@@ -618,20 +618,28 @@ public class MarkingService {
         if (!decision.equals("CLEAR") && !decision.equals("HOLD")) {
             throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Choose Clear or Keep on hold.", Map.of("decision", "Choose Clear or Keep on hold."));
         }
-        String stored = decision.equals("CLEAR") ? "CLEARED" : "HELD";
+        boolean clear = decision.equals("CLEAR");
+        String note = in.note() == null ? null : in.note().trim();
         AuditService.Actor actor = access.actor(cu);
-        Submission saved = tx.execute(status -> {
-            Submission submission = submission(submissionId);
-            submission.setOriginalityDecision(stored);
-            submission.setOriginalityNote(in.note() == null ? null : in.note().trim());
-            submissions.save(submission);
-            audit.record(new AuditService.Entry(TenantContext.require(), actor, "ASSESSMENT_ORIGINALITY_DECIDED", "submission", submission.getId(),
-                    actor.name() + (stored.equals("CLEARED") ? " cleared " : " kept on hold ") + submission.getFullName() + "'s "
-                            + assignment.getTitle() + " (" + submission.getSimilarityPercent() + "% similar)", null,
-                    Map.of("decision", stored)));
-            return submission;
-        });
+        Submission saved = tx.execute(status -> saveDecision(submissionId, assignment, clear, note, actor));
         return report(saved);
+    }
+
+    private Submission saveDecision(UUID submissionId, Assessment assignment, boolean clear, String note, AuditService.Actor actor) {
+        Submission submission = submission(submissionId);
+        String stored = "HELD";
+        String verb = " kept on hold ";
+        if (clear) {
+            stored = "CLEARED";
+            verb = " cleared ";
+        }
+        submission.setOriginalityDecision(stored);
+        submission.setOriginalityNote(note);
+        submissions.save(submission);
+        audit.record(new AuditService.Entry(TenantContext.require(), actor, "ASSESSMENT_ORIGINALITY_DECIDED", "submission", submission.getId(),
+                actor.name() + verb + submission.getFullName() + "'s " + assignment.getTitle() + " (" + submission.getSimilarityPercent() + "% similar)",
+                null, Map.of("decision", stored)));
+        return submission;
     }
 
     /** MK-03b: every flagged upload of the course waiting for a decision or kept on hold. */

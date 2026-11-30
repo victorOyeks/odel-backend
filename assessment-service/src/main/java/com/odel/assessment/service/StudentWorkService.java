@@ -267,9 +267,19 @@ public class StudentWorkService {
         if (submission == null) {
             return null;
         }
-        boolean released = submission.getStatus() == Submission.Status.RELEASED;
+        // Marks and feedback reach her only once released.
+        String status = "SUBMITTED";
+        BigDecimal mark = null;
+        BigDecimal penalty = null;
+        BigDecimal finalMark = null;
+        String feedback = null;
         List<CriterionResult> results = null;
-        if (released) {
+        if (submission.getStatus() == Submission.Status.RELEASED) {
+            status = "MARKED";
+            mark = submission.getMark();
+            penalty = submission.getPenalty();
+            finalMark = submission.getFinalMark();
+            feedback = submission.getFeedback();
             results = criterionResults(submission, criteria);
         }
         return new MySubmission(
@@ -281,11 +291,11 @@ public class StudentWorkService {
                 submission.isLate(),
                 submission.getVersion(),
                 submission.getReceiptCode(),
-                released ? "MARKED" : "SUBMITTED",
-                released ? submission.getMark() : null,
-                released ? submission.getPenalty() : null,
-                released ? submission.getFinalMark() : null,
-                released ? submission.getFeedback() : null,
+                status,
+                mark,
+                penalty,
+                finalMark,
+                feedback,
                 results
         );
     }
@@ -525,7 +535,11 @@ public class StudentWorkService {
         vars.put("fileName", submission.getFileName());
         vars.put("receiptCode", submission.getReceiptCode());
         vars.put("submittedAt", Labels.at(submission.getSubmittedAt()));
-        vars.put("lateLine", submission.isLate() ? "It was handed in after the due date and is marked late." : "It was handed in on time.");
+        String lateLine = "It was handed in on time.";
+        if (submission.isLate()) {
+            lateLine = "It was handed in after the due date and is marked late.";
+        }
+        vars.put("lateLine", lateLine);
         notifier.toStudents(List.of(new Notifier.ToStudent(submission.getStudentId(), submission.getUserId(), "assessment.submitted", vars,
                 Notifier.studentLink(assignment.getId()))));
     }

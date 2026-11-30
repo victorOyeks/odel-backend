@@ -50,8 +50,13 @@ public class PeerClient {
     }
 
     // ---- academic
+    /** Kept 30 seconds once a semester is running; "none running yet" is never kept, so a new session shows at once. */
     public Semesters semesters() {
-        return cached("semesters", 30_000, () -> internal.get(Service.ACADEMIC, "/internal/academic/semesters", Semesters.class));
+        Semesters semesters = cached("semesters", 30_000, () -> internal.get(Service.ACADEMIC, "/internal/academic/semesters", Semesters.class));
+        if (semesters == null || semesters.currentSemesterId() == null) {
+            cache.remove(TenantContext.current() + "|semesters");
+        }
+        return semesters;
     }
 
     /** Who lectures and facilitates every course of the session; five seconds so a Staffing change shows quickly. */

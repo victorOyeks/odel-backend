@@ -130,7 +130,7 @@ at least one question; every MCQ/true-false has its answer; a fill-in has an acc
 rubric whose levels give a total above 0. Students registered for the course are told (email + bell) "Quiz 1 opens Mon 1 Mar".
 `groupsWithoutFacilitator` does not block publishing; the AB-05b confirm shows it.
 ### `POST /assessments/{id}/close` (close early) → Assessment. `DELETE /assessments/{id}` (draft only, else `409 not_draft`) → `204`.
-### `POST /assessments/{id}/duplicate` → `201` a new draft "Quiz 1 · Arrays (copy)" with the same questions or rubric, no dates kept.
+### `POST /assessments/{id}/duplicate` → `201` a new draft "Quiz 1 · Arrays (copy)" with the same settings, dates, questions or rubric (change the dates before publishing; publishing refuses a close date in the past).
 
 ## 4. Quiz results and short answers (AB-07, AB-07a, AB-07b, MK-05, MK-05b)
 
@@ -160,7 +160,7 @@ rubric whose levels give a total above 0. Students registered for the course are
   the submission. Every criterion needs a level (`400 invalid`). Late work loses `latePenaltyPercent` of the total (MK-02b "8 − 1 late = 7").
   After release a change needs `reason` (`400 reason_needed`), is audited `ASSESSMENT_REMARKED` with old and new marks, and the student is told.
 - `POST /assessments/{id}/release` (MK-01c, lecturer) `{"confirm":false}` → preview `{"willRelease":31,"onHold":2,"notMarked":5}`; with
-  `"confirm":true` → `{"released":31,"onHold":2}`. Students told (email + bell); audited `ASSESSMENT_MARKS_RELEASED`.
+  `"confirm":true` → `{"released":31,"onHold":2}`. Releasing again later sends only what was marked or cleared since. Students told (email + bell); audited `ASSESSMENT_MARKS_RELEASED`.
 
 ## 6. Originality (MK-03, MK-03b)
 
