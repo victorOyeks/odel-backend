@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 /** The catalogue with each course's lecturer and facilitators in a session (content-service, B3). */
 @Service
@@ -35,22 +34,62 @@ public class TeachingService {
      */
     @Transactional(readOnly = true)
     public Teaching teaching(UUID sessionId, UUID userId) {
-        AcademicSession s = sessionId != null ? sessions.findById(sessionId).orElseThrow(ApiException::notFound) : sessionService.current().orElse(null);
-        if (s == null) return new Teaching(null, List.of());
-        Map<UUID, List<StaffAssignment>> byCourse = staffing.findBySessionId(s.getId()).stream()
-                .filter(a -> a.getCourseId() != null && (a.getKind() == StaffAssignment.Kind.LECTURER || a.getKind() == StaffAssignment.Kind.FACILITATOR
-                        || a.getKind() == StaffAssignment.Kind.EXAM_OFFICER))
-                .collect(Collectors.groupingBy(StaffAssignment::getCourseId));
-        List<TaughtCourse> out = new ArrayList<>();
-        for (Course c : courses.sorted()) {
-            List<StaffAssignment> list = byCourse.getOrDefault(c.getId(), List.of());
-            UUID lecturer = list.stream().filter(a -> a.getKind() == StaffAssignment.Kind.LECTURER).map(StaffAssignment::getUserId).findFirst().orElse(null);
-            List<UUID> facilitators = list.stream().filter(a -> a.getKind() == StaffAssignment.Kind.FACILITATOR).map(StaffAssignment::getUserId).distinct().toList();
-            UUID examOfficer = list.stream().filter(a -> a.getKind() == StaffAssignment.Kind.EXAM_OFFICER).map(StaffAssignment::getUserId).findFirst().orElse(null);
-            if (userId != null && !userId.equals(lecturer) && !facilitators.contains(userId)) continue; // userId lists what that person teaches (content-service)
-            out.add(new TaughtCourse(new CourseRef(c.getId(), c.getCode(), c.getTitle(), c.getUnits(), c.getLevel(), c.getSemester()), lecturer, facilitators,
-                    examOfficer));
+        AcademicSession session = sessionOrCurrent(sessionId);
+        if (session == null) {
+            return new Teaching(null, List.of());
         }
-        return new Teaching(new SessionRef(s.getId(), s.getName()), out);
+        Map<UUID, List<StaffAssignment>> staffByCourse = teachingStaffByCourse(session.getId());
+        List<TaughtCourse> out = new ArrayList<>();
+        for (Course course : courses.sorted()) {
+            List<StaffAssignment> staff = staffByCourse.getOrDefault(course.getId(), List.of());
+            TaughtCourse taught = taughtCourse(course, staff);
+            boolean teachesIt = userId == null || userId.equals(taught.lecturerId()) || taught.facilitatorIds().contains(userId);
+            if (teachesIt) {
+                out.add(taught);
+            }
+        }
+        return new Teaching(new SessionRef(session.getId(), session.getName()), out);
+    }
+
+    private AcademicSession sessionOrCurrent(UUID sessionId) {
+        if (sessionId != null) {
+            return sessions.findById(sessionId).orElseThrow(ApiException::notFound);
+        }
+        return sessionService.current().orElse(null);
+    }
+
+    /** Lecturers, facilitators and exam officers of the session, grouped by course (one query). */
+    private Map<UUID, List<StaffAssignment>> teachingStaffByCourse(UUID sessionId) {
+        Map<UUID, List<StaffAssignment>> byCourse = new HashMap<>();
+        for (StaffAssignment assignment : staffing.findBySessionId(sessionId)) {
+            if (assignment.getCourseId() == null || assignment.getKind() == StaffAssignment.Kind.COORDINATOR) {
+                continue;
+            }
+            byCourse.computeIfAbsent(assignment.getCourseId(), courseId -> new ArrayList<>()).add(assignment);
+        }
+        return byCourse;
+    }
+
+    private TaughtCourse taughtCourse(Course course, List<StaffAssignment> staff) {
+        UUID lecturerId = null;
+        UUID examOfficerId = null;
+        List<UUID> facilitatorIds = new ArrayList<>();
+        List<CentreFacilitator> facilitators = new ArrayList<>();
+        for (StaffAssignment assignment : staff) {
+            if (assignment.getKind() == StaffAssignment.Kind.LECTURER && lecturerId == null) {
+                lecturerId = assignment.getUserId();
+            }
+            if (assignment.getKind() == StaffAssignment.Kind.EXAM_OFFICER && examOfficerId == null) {
+                examOfficerId = assignment.getUserId();
+            }
+            if (assignment.getKind() == StaffAssignment.Kind.FACILITATOR) {
+                if (!facilitatorIds.contains(assignment.getUserId())) {
+                    facilitatorIds.add(assignment.getUserId());
+                }
+                facilitators.add(new CentreFacilitator(assignment.getCentreId(), assignment.getUserId()));
+            }
+        }
+        CourseRef ref = new CourseRef(course.getId(), course.getCode(), course.getTitle(), course.getUnits(), course.getLevel(), course.getSemester());
+        return new TaughtCourse(ref, lecturerId, facilitatorIds, examOfficerId, facilitators);
     }
 }
