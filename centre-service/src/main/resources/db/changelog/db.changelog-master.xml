@@ -10,4 +10,5 @@
     <include file="db/changelog/001-centre.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/002-check-in-closed-index.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/002-timetable-and-issues.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/002-semester-close.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

@@ -2,6 +2,8 @@ package com.odel.registration.controller.internal;
 
 import com.odel.common.tenancy.TenantContext;
 import com.odel.registration.dto.InternalDtos.*;
+import com.odel.registration.dto.CloseDtos.CloseData;
+import com.odel.registration.service.CloseDataService;
 import com.odel.registration.service.InternalService;
 import com.odel.registration.service.RequestService;
 import org.springframework.web.bind.annotation.*;
@@ -15,11 +17,21 @@ public class RegistrationInternalController {
     private final InternalService internal;
     private final RequestService requests;
     private final com.odel.registration.service.CarryOverService carryOvers;
+    private final CloseDataService closeData;
 
-    public RegistrationInternalController(InternalService internal, RequestService requests, com.odel.registration.service.CarryOverService carryOvers) {
+    public RegistrationInternalController(InternalService internal, RequestService requests, com.odel.registration.service.CarryOverService carryOvers,
+                                          CloseDataService closeData) {
         this.internal = internal;
         this.requests = requests;
         this.carryOvers = carryOvers;
+        this.closeData = closeData;
+    }
+
+    /** academic-service (B11): the semester's courses taken, pending requests and registered-but-not-paid count. */
+    @GetMapping("/semesters/{semesterId}/close")
+    public CloseData close(@PathVariable UUID semesterId) {
+        TenantContext.require();
+        return closeData.closeData(semesterId);
     }
 
     /** results-service (B6), on publishing: failed courses become carry-overs (source RESULTS); a pass clears an open one. */

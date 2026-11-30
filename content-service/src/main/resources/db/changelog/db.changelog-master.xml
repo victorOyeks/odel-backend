@@ -9,4 +9,5 @@
     <include file="db/changelog/common/000-app.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/001-content.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/002-content-recording-source.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/003-archived-offerings.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

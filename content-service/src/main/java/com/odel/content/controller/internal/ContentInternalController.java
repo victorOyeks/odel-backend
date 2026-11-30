@@ -5,6 +5,7 @@ import com.odel.content.dto.ContentDtos.HiddenIn;
 import com.odel.content.dto.ContentDtos.RecordingIn;
 import com.odel.content.dto.ContentDtos.RecordingView;
 import com.odel.content.dto.ContentDtos.StudentSummary;
+import com.odel.content.service.ArchiveService;
 import com.odel.content.service.RecordingService;
 import com.odel.content.service.StudentContentService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,11 +23,21 @@ public class ContentInternalController {
     private final StudentContentService student;
     private final RecordingService recordings;
     private final com.odel.content.service.ReportingFeed reporting;
+    private final ArchiveService archive;
 
-    public ContentInternalController(StudentContentService student, RecordingService recordings, com.odel.content.service.ReportingFeed reporting) {
+    public ContentInternalController(StudentContentService student, RecordingService recordings, com.odel.content.service.ReportingFeed reporting,
+                                     ArchiveService archive) {
         this.student = student;
         this.recordings = recordings;
         this.reporting = reporting;
+        this.archive = archive;
+    }
+
+    /** academic-service (B11): the semester is closed; its courses become a read-only archive. */
+    @PostMapping("/semesters/{semesterId}/archive")
+    public ArchiveService.Archived archive(@PathVariable UUID semesterId) {
+        TenantContext.require();
+        return archive.archiveSemester(semesterId);
     }
 
     /** reporting-service (B7): the latest content activity per student per course of the semester. */

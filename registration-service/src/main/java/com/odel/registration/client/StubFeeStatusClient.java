@@ -22,6 +22,12 @@ public class StubFeeStatusClient implements FeeStatusClient {
         return new FeeStatus(studentId, semesterId, answer, "PAID".equals(answer), "PAID".equals(answer) ? "STUB" : null, null);
     }
 
+    /** The stand-in knows no amounts. */
+    @Override
+    public String amountLabel(UUID semesterId) {
+        return null;
+    }
+
     @Override
     public Map<UUID, FeeStatus> statuses(UUID semesterId, List<UUID> studentIds) {
         Map<UUID, FeeStatus> out = new HashMap<>();

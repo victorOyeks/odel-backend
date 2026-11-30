@@ -10,4 +10,5 @@
     <include file="db/changelog/001-payment.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/002-charged-amount.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/003-webhook-received-index.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/003-semester-fees.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

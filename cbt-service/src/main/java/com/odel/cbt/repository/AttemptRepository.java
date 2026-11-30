@@ -51,4 +51,11 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
 
     @Query("select count(a) from Attempt a where a.receiptCode = ?1")
     long receiptUsed(String code);
+
+    /** B11: per exam, attempts still writing, waiting for a hall to sync, or submitted but not yet handed to exam-service. */
+    @Query("""
+            select a.examId, count(a) from Attempt a
+            where a.status <> com.odel.cbt.entity.Attempt.Status.SUBMITTED or a.handoverStatus <> com.odel.cbt.entity.Attempt.Handover.DONE
+            group by a.examId""")
+    List<Object[]> notHandedOverByExam();
 }

@@ -18,7 +18,8 @@ public final class RegistrationDtos {
     public record WindowView(String state, LocalDate opensOn, LocalDate closesOn, LocalDate lateClosesOn, LocalDate changesCloseOn,
                              String label, LocalDate registerBy) {}
 
-    public record FeeView(boolean required, String status, boolean paid, String label, String payPath) {}
+    /** amountLabel: the semester's fee ("₦15,000"), given while it is not paid; null when payment-service cannot say (B11). */
+    public record FeeView(boolean required, String status, boolean paid, String label, String payPath, String amountLabel) {}
 
     public record Blocked(String code, String message) {}
 

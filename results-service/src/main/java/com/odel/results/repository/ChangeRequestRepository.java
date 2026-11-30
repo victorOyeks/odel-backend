@@ -22,4 +22,7 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, UU
 
     @Query("select c from ChangeRequest c where c.studentId = ?1 and c.status = com.odel.results.entity.ChangeRequest.Status.APPLIED order by c.directorAt")
     List<ChangeRequest> appliedFor(UUID studentId);
+
+    @Query("select count(c) from ChangeRequest c where c.semesterId = ?1 and c.status in (com.odel.results.entity.ChangeRequest.Status.WAITING_HOD, com.odel.results.entity.ChangeRequest.Status.WAITING_DIRECTOR)")
+    long countOpenInSemester(UUID semesterId);
 }

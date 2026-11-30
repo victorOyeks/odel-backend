@@ -50,6 +50,10 @@ public class AccessService {
     }
 
     public Level edit(CurrentUser cu, Offering o) {
+        if (o.getArchivedAt() != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "archived", o.getCourseCode() + " belongs to " + o.semesterLabel()
+                    + ", which is closed. Its content is kept as a read-only archive for the students who took it.");
+        }
         Level l = level(cu, o);
         if (l != Level.EDIT) throw new ApiException(HttpStatus.FORBIDDEN, "read_only",
                 "You can view this course but not change it. Ask the course lecturer or the ODeL office.");

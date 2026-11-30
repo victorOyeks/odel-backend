@@ -98,6 +98,9 @@ public class RequestService {
         StudentRef s = registration.me(cu);
         CalendarService.Choice c = calendar.pick(in.semesterId());
         if (c.none()) throw new ApiException(HttpStatus.CONFLICT, "not_set", "Registration for this semester is not set up yet. Check back later.");
+        if (c.closed()) {
+            throw new ApiException(HttpStatus.CONFLICT, CalendarService.SEMESTER_CLOSED, CalendarService.closedMessage(c.semester()));
+        }
         Window w = c.window();
         switch (w.state()) {
             case NOT_SET -> throw new ApiException(HttpStatus.CONFLICT, "not_late", "Registration for this semester is not set up yet. Check back later.");
@@ -154,6 +157,9 @@ public class RequestService {
         Registration reg = tx.execute(t -> registrations.findInTenant(in.registrationId()).filter(x -> x.getStudentId().equals(s.id()))
                 .orElseThrow(ApiException::notFound));
         CalendarService.Choice c = calendar.pick(reg.getSemesterId());
+        if (c.closed()) {
+            throw new ApiException(HttpStatus.CONFLICT, CalendarService.SEMESTER_CLOSED, CalendarService.closedMessage(c.semester()));
+        }
         if (!c.window().changesOpen(c.today())) {
             throw new ApiException(HttpStatus.CONFLICT, "changes_closed", "Course changes closed on " + Dates.weekday(c.window().changesCloseOn()) + ".");
         }

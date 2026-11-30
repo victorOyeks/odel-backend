@@ -9,4 +9,5 @@
     <include file="db/changelog/common/000-app.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/001-live.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/002-live-space-access.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/003-semester-close.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

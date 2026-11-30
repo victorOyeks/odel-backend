@@ -94,7 +94,7 @@ public class StudentService {
                     try {
                         p.add(cb.equal(root.get("status"), Student.Status.valueOf(s)));
                     } catch (IllegalArgumentException e) {
-                        throw ApiException.badRequest("invalid", "Status is IMPORTED, INVITED, NOT_ACTIVATED, ACTIVE or SUSPENDED.");
+                        throw ApiException.badRequest("invalid", "Status is IMPORTED, INVITED, NOT_ACTIVATED, ACTIVE, SUSPENDED or GRADUATED.");
                     }
                 }
             }
@@ -109,7 +109,8 @@ public class StudentService {
         AcademicLookup l = academic.lookup();
         return new Filters(l.programmes().stream().map(p -> new FilterProgramme(p.code(), p.name(), p.levels())).toList(),
                 l.centres().stream().map(c -> new FilterCentre(c.code(), c.name(), c.shortName())).toList(),
-                List.of(new FilterStatus("NOT_ACTIVATED", "Not activated"), new FilterStatus("ACTIVE", "Active"), new FilterStatus("SUSPENDED", "Suspended")));
+                List.of(new FilterStatus("NOT_ACTIVATED", "Not activated"), new FilterStatus("ACTIVE", "Active"), new FilterStatus("SUSPENDED", "Suspended"),
+                        new FilterStatus("GRADUATED", "Graduated")));
     }
 
     // ---------------------------------------------------------------- record (W-22b)

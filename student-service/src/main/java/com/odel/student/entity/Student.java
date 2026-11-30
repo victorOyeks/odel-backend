@@ -16,7 +16,7 @@ import java.util.UUID;
 @Setter
 public class Student {
     public enum Status {
-        IMPORTED("Not activated"), INVITED("Not activated"), ACTIVE("Active"), SUSPENDED("Suspended");
+        IMPORTED("Not activated"), INVITED("Not activated"), ACTIVE("Active"), SUSPENDED("Suspended"), GRADUATED("Graduated");
 
         private final String label;
 

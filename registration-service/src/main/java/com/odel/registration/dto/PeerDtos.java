@@ -11,8 +11,10 @@ public final class PeerDtos {
     private PeerDtos() {}
 
     // ---- academic-service ----
+    /** status: OPEN or CLOSED (B11: a closed semester takes no registrations, late requests or course changes). */
     public record SemesterInfo(UUID id, UUID sessionId, String sessionName, String sessionStatus, int number, String name,
-                               LocalDate startsOn, LocalDate endsOn, LocalDate regOpensOn, LocalDate regClosesOn, LocalDate lateRegClosesOn) {}
+                               LocalDate startsOn, LocalDate endsOn, LocalDate regOpensOn, LocalDate regClosesOn, LocalDate lateRegClosesOn,
+                               String status) {}
 
     public record CalendarSession(UUID id, String name, String status, List<SemesterInfo> semesters) {}
 

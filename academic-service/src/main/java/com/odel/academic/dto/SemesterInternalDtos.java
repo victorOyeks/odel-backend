@@ -10,8 +10,9 @@ public final class SemesterInternalDtos {
 
     public record Window(LocalDate opensOn, LocalDate closesOn, LocalDate lateClosesOn) {}
 
+    /** status: OPEN or CLOSED (B11). */
     public record SemesterItem(UUID id, UUID sessionId, String sessionName, String sessionStatus, int number, String name, String label,
-                               LocalDate startsOn, LocalDate endsOn, Window registration) {}
+                               LocalDate startsOn, LocalDate endsOn, Window registration, String status) {}
 
     public record Semesters(UUID currentSessionId, UUID currentSemesterId, List<SemesterItem> items) {}
 }

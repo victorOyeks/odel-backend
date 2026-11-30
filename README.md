@@ -116,6 +116,11 @@ inactivity each night (`ODEL_REPORTING_NIGHTLY`, 02:00 Africa/Lagos); `ODEL_REPO
 centre-service (`ODEL_CENTRE_URL`, :9313; while it is not running they count as none). In the dev profile `POST /api/v1/dev/reporting/refresh
 {"nightly":true}` refreshes now and `POST /api/v1/dev/reporting/fixture` fills the university's store with 3,500 synthetic students for timing.
 
+Semester close and the next session (B11) live in academic-service: it asks registration, results, exam, cbt, live, centre, content,
+payment and student-service through small internal endpoints, and tells students and staff through notification-service. In the dev
+profile `POST /api/v1/dev/academic/promotions/{id}/backdate {"hours":25}` moves a promotion back in time so an undo after 24 hours can be
+tried. Contract: `docs/api-b11-semester-close.md`.
+
 Offline Maven (this machine cannot reach Maven Central): `.mvn/maven.config` lets Maven use what is in `~/.m2`; add `-o`.
 
 ## Tests
@@ -148,7 +153,12 @@ tutorial and the inactive count (activity from reporting-service, or a stand-in 
 inactive students and to one student by email and bell, two computers out of service and one back (30 → 28 → 29), check-in by rotating
 QR and typed code with expired, not-on-the-list and closed refusals, an offline batch sent twice, "some not marked", a correction, a
 tutorial moved and cancelled, a profile change approved and one declined, the director messaging a lecturer with the HOD copied, and
-management reading and downloading but changing nothing).
+management reading and downloading but changing nothing). `SemesterCloseJourneyTest` (B11: the 1st semester's close check blocks on an
+unpublished sheet, a lecturer and management cannot close, the preview, the close and a second close; content archived, a tutorial cancelled,
+registrations frozen, everyone told; the 2nd semester opened with its fee; carry-overs (failed and Incomplete); an earlier unpaid fee blocks
+registration; the next session refused while the 2nd semester is open; dates, copy review, promotion preview (promoted, probation, graduate),
+start, undo within 24 hours and refused after; the graduate cannot register but downloads his statement; Adeola registers at 300L with her
+carry-over locked in; another university's ids refused).
 
 Load test for exam-service (papers and submissions under 500 candidates with 30% offline bursts, no build step):
 `java scripts/load/ExamLoad.java --gateway http://localhost:9300 --host <university host> --exam <published CBT exam id> --candidates 500 --offline 0.3`
@@ -191,5 +201,6 @@ them in order (tenant, identity, academic, student, payment, registration, conte
 - `docs/api-b3-content.md`: B3 teach and learn (courses, weeks, items, uploads to Bunny Stream and storage, playback, progress, announcements, copy).
 - `docs/api-b4-live.md`: B4 live classes (Google connect, scheduling, reminders, move and cancel, Join, attendance, recordings).
 - `docs/api-b5-exam.md`: B5 exams (question banks, import, review and lock; exams, per-student papers, preview and publish; marking; paper scores; internal papers and submissions).
+- `docs/api-b11-semester-close.md`: B11 close the semester (checklist, preview, close), open the 2nd semester, start the next session (copy review, promotion, undo), the student's card.
 - `docs/tech-stack.md`: what each technology is for.
 - Build plan: the "Build plan" tab of the presenter's guide (B0–B12).
