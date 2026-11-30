@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: centre-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "centre". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=centre,app&reWriteBatchedInserts=true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: centre
+  jpa:
+    properties:
+      hibernate.default_schema: centre
+
+server:
+  port: ${CENTRE_PORT:9313}
+
+springdoc:
+  api-docs:
+    path: /api-docs/centre
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  centre:
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    cbt-url: ${ODEL_CBT_URL:http://127.0.0.1:9311}
+    # reporting-service owns activity (last active, inactive after 14 days, attendance %); unreachable = activity shown as not ready.
+    reporting-url: ${ODEL_REPORTING_URL:http://127.0.0.1:9314}
+    qr-seconds: ${ODEL_CENTRE_QR_SECONDS:20}
+    late-minutes: ${ODEL_CENTRE_LATE_MINUTES:15}
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  centre:
+    dev-endpoints: true
