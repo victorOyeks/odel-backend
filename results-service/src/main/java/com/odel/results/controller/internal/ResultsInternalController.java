@@ -12,9 +12,18 @@ import java.util.UUID;
 @RequestMapping("/internal/results")
 public class ResultsInternalController {
     private final InternalResultsService internal;
+    private final com.odel.results.service.OverviewService overview;
 
-    public ResultsInternalController(InternalResultsService internal) {
+    public ResultsInternalController(InternalResultsService internal, com.odel.results.service.OverviewService overview) {
         this.internal = internal;
+        this.overview = overview;
+    }
+
+    /** reporting-service (B7): sheets of the results semester and pass counts of its published ones. */
+    @GetMapping("/overview")
+    public Overview overview(@RequestParam(required = false) UUID semesterId) {
+        TenantContext.require();
+        return overview.overview(semesterId);
     }
 
     @GetMapping("/students/{studentId}")

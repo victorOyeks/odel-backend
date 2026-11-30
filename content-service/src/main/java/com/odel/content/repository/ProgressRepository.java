@@ -27,4 +27,9 @@ public interface ProgressRepository extends JpaRepository<ItemProgress, UUID> {
 
     @Query("select count(distinct p.studentId) from ItemProgress p where p.itemId = ?1 and p.openedAt is not null")
     long openedBy(UUID itemId);
+
+    /** reporting-service (B7): the latest progress per student per course among a semester's offerings. Rows: studentId, courseId, instant. */
+    @Query("select p.studentId, o.courseId, max(coalesce(p.lastSeenAt, p.openedAt, p.doneAt)) from ItemProgress p, Offering o "
+            + "where p.offeringId = o.id and o.semesterId = ?1 group by p.studentId, o.courseId")
+    List<Object[]> latestPerStudentCourse(UUID semesterId);
 }

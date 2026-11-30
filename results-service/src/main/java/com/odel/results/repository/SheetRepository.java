@@ -28,4 +28,8 @@ public interface SheetRepository extends JpaRepository<Sheet, UUID> {
 
     @Query("select s from Sheet s where s.sessionId = ?1")
     List<Sheet> forSession(UUID sessionId);
+
+    /** Every sheet of the university (the @TenantId filter applies to queries). reporting-service's overview (B7). */
+    @Query("select s from Sheet s")
+    List<Sheet> allInTenant();
 }

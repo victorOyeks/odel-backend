@@ -21,10 +21,26 @@ import java.util.UUID;
 public class ContentInternalController {
     private final StudentContentService student;
     private final RecordingService recordings;
+    private final com.odel.content.service.ReportingFeed reporting;
 
-    public ContentInternalController(StudentContentService student, RecordingService recordings) {
+    public ContentInternalController(StudentContentService student, RecordingService recordings, com.odel.content.service.ReportingFeed reporting) {
         this.student = student;
         this.recordings = recordings;
+        this.reporting = reporting;
+    }
+
+    /** reporting-service (B7): the latest content activity per student per course of the semester. */
+    @GetMapping("/activity")
+    public com.odel.content.service.ReportingFeed.Activities activity(@RequestParam UUID semesterId) {
+        TenantContext.require();
+        return reporting.activity(semesterId);
+    }
+
+    /** reporting-service (B7): each course's weeks and how many items a student can open in each (course readiness). */
+    @GetMapping("/readiness")
+    public com.odel.content.service.ReportingFeed.Readiness readiness(@RequestParam UUID semesterId) {
+        TenantContext.require();
+        return reporting.readiness(semesterId);
     }
 
     /** Home and later phases: a student's progress per course in a semester. */

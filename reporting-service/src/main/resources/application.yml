@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: reporting-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "reporting". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=reporting,app
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: reporting
+  jpa:
+    properties:
+      hibernate.default_schema: reporting
+
+server:
+  port: ${REPORTING_PORT:9314}
+
+springdoc:
+  api-docs:
+    path: /api-docs/reporting
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  reporting:
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    content-url: ${ODEL_CONTENT_URL:http://127.0.0.1:9308}
+    live-url: ${ODEL_LIVE_URL:http://127.0.0.1:9309}
+    results-url: ${ODEL_RESULTS_URL:http://127.0.0.1:9312}
+    centre-url: ${ODEL_CENTRE_URL:http://127.0.0.1:9313}
+    # The store is refreshed every 15 minutes; inactivity is decided each night (Africa/Lagos).
+    jobs-enabled: ${ODEL_REPORTING_JOBS:true}
+    refresh-every: ${ODEL_REPORTING_REFRESH:PT15M}
+    nightly-cron: "${ODEL_REPORTING_NIGHTLY:0 0 2 * * *}"
+    manual-refresh-gap: PT5M
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  reporting:
+    dev-endpoints: true
