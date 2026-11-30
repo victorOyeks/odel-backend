@@ -6,7 +6,11 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
+import reactor.util.retry.Retry;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -37,7 +41,10 @@ public class TenantHeaderFilter implements GlobalFilter, Ordered {
 
     public TenantHeaderFilter(@Value("${odel.services.tenant:http://127.0.0.1:9302}") String tenantUrl,
                               @Value("${odel.internal-api-key:dev-internal-key}") String internalKey) {
-        this.tenantService = WebClient.create(tenantUrl);
+        // Idle pooled connections are dropped before tenant-service's keep-alive (60 s) closes them under us.
+        ConnectionProvider pool = ConnectionProvider.builder("tenant-lookup").maxIdleTime(Duration.ofSeconds(20)).build();
+        this.tenantService = WebClient.builder().baseUrl(tenantUrl)
+                .clientConnector(new ReactorClientHttpConnector(HttpClient.create(pool))).build();
         this.internalKey = internalKey;
     }
 
@@ -65,6 +72,8 @@ public class TenantHeaderFilter implements GlobalFilter, Ordered {
         return tenantService.get().uri(u -> u.path("/internal/hosts/resolve").queryParam("host", host).build())
                 .header("X-Internal-Key", internalKey)
                 .retrieve().bodyToMono(Map.class)
+                // A dropped connection is retried once; an answer from tenant-service (404 included) is not.
+                .retryWhen(Retry.max(1).filter(e -> !(e instanceof WebClientResponseException)))
                 .map(m -> new Resolved(String.valueOf(m.get("tenantId")), String.valueOf(m.get("kind"))))
                 .timeout(Duration.ofSeconds(3))
                 .doOnNext(r -> cache.put(host, new Cached(r, System.currentTimeMillis())))
@@ -73,7 +82,8 @@ public class TenantHeaderFilter implements GlobalFilter, Ordered {
                     cache.put(host, new Cached(NONE, System.currentTimeMillis()));
                     return Mono.just(NONE);
                 })
-                .onErrorResume(e -> Mono.just(NONE));
+                // Unreachable: keep using the last answer we had for this host rather than treating it as unknown.
+                .onErrorResume(e -> Mono.just(c != null ? c.value() : NONE));
     }
 
     @Override
