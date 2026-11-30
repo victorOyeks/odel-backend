@@ -162,6 +162,13 @@ class RoomComputersTest {
     }
 
     @Test
+    void aCentresComputersInOneLineForReporting() {
+        timetable.outOfOrder(roomId, new OutOfOrderIn(List.of("A-27", "A-28", "A-29"), null), ade);
+        assertThat(computers.centreComputers(centreId)).containsExactly(Map.entry("total", 30), Map.entry("working", 27), Map.entry("outOfService", 3));
+        assertThat(computers.centreComputers(UUID.randomUUID())).containsEntry("total", 0).containsEntry("outOfService", 0);
+    }
+
+    @Test
     void pureRules() {
         var d = SeatFaultRules.diff(Set.of("A-01", "A-02"), Set.of("A-02", "A-03"));
         assertThat(d.added()).containsExactly("A-03");

@@ -158,6 +158,22 @@ public class RoomComputers {
         return out;
     }
 
+    /** A centre's computers in one line (reporting-service's DR-06): every room's computers, the working ones, the out-of-service ones. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> centreComputers(UUID centreId) {
+        int total = 0, working = 0;
+        Optional<CbtCentre> c = rooms.findCentre(centreId);
+        if (c.isPresent()) for (Rooms.RoomInfo r : rooms.rooms(c.get())) {
+            total += r.computers();
+            working += r.workingSeats(true).size();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", total);
+        out.put("working", working);
+        out.put("outOfService", total - working);
+        return out;
+    }
+
     static RoomView toView(Rooms.RoomInfo r) {
         return new RoomView(r.id(), r.name(), r.letter(), r.seats(), r.computers(), List.copyOf(r.outOfOrder()), r.workingSeats(true).size());
     }

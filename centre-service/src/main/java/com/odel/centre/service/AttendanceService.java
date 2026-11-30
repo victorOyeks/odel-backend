@@ -152,6 +152,7 @@ public class AttendanceService {
         s.setCheckInOpen(false);
         if (s.getCheckInOpenedAt() != null && s.getCheckInClosedAt() == null) s.setCheckInClosedAt(now);
         s.setUpdatedAt(now);
+        sessions.saveAndFlush(s);
         AttendanceRules.Counts c = AttendanceRules.counts(list);
         audit.record(new AuditService.Entry(TenantContext.require(), actor, "CENTRE_ATTENDANCE_SAVED", "CENTRE_SESSION", s.getId(),
                 s.displayTitle() + " · " + Labels.at(s.getStartsAt()) + ": present " + c.present() + ", late " + c.late() + ", absent " + c.absent()
@@ -221,6 +222,7 @@ public class AttendanceService {
             s.setCheckInOpen(false);
         }
         s.setUpdatedAt(now);
+        sessions.saveAndFlush(s);
         OfflineBatch b = new OfflineBatch();
         b.setId(UUID.randomUUID());
         b.setBatchId(in.batchId());

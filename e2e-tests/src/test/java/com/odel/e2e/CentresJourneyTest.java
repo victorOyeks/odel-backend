@@ -273,7 +273,8 @@ class CentresJourneyTest {
         room1 = created(ngoziB.post("/api/v1/academic/centres/" + akure + "/rooms", Map.of("name", "CBT Room 1", "seats", 30, "computers", 30)));
         hallB = created(ngoziB.post("/api/v1/academic/centres/" + akure + "/rooms", Map.of("name", "Hall B", "seats", 100, "computers", 0)));
         created(ngoziB.post("/api/v1/academic/centres/" + lagosC + "/rooms", Map.of("name", "Room 1", "seats", 20, "computers", 0)));
-        ok(put(ngoziB, "/api/v1/academic/centres/" + akure, Map.of("name", "Akure Study Centre", "code", "AKR", "state", "Ondo", "runsCbt", true)), 200);
+        ok(put(ngoziB, "/api/v1/academic/centres/" + akure, Map.of("name", "Akure Study Centre", "code", "AKR", "address", "1 Oba Adesida Road",
+                "state", "Ondo", "phone", "0803 412 7712", "runsCbt", true)), 200);
 
         Object[][] catalogue = {
                 {"CSC 201", "Data Structures", 3, "COMPULSORY"}, {"CSC 203", "Computer Architecture", 3, "COMPULSORY"},

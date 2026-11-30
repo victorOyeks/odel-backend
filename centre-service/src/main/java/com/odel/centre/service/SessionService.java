@@ -141,6 +141,7 @@ public class SessionService {
         s.setCancelReason(reason);
         s.setCheckInOpen(false);
         s.setUpdatedAt(now);
+        sessions.saveAndFlush(s);
         List<SessionStudent> list = students.forSession(s.getId());
         audit.record(new AuditService.Entry(TenantContext.require(), actor, "CENTRE_SESSION_CANCELLED", "CENTRE_SESSION", s.getId(),
                 s.displayTitle() + " · " + Labels.when(s.getStartsAt(), s.getEndsAt()) + " cancelled: " + reason, null, null));

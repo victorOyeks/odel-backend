@@ -30,6 +30,13 @@ public class CbtInternalController {
         this.computers = computers;
     }
 
+    /** reporting-service (B7 · DR-06): a centre's computers, working and out of service. Read-only. */
+    @GetMapping("/centres/{centreId}/computers")
+    public Map<String, Object> centreComputers(@PathVariable UUID centreId) {
+        TenantContext.require();
+        return computers.centreComputers(centreId);
+    }
+
     /** centre-service (B7 · CD-01, CD-07): a centre's rooms with their out-of-order seats, working computers and the last check. */
     @GetMapping("/centres/{centreId}/rooms")
     public Map<String, Object> centreRooms(@PathVariable UUID centreId) {

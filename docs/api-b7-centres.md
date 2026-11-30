@@ -25,7 +25,7 @@ Fields that are null are left out of responses (shown below as `|null`).
 | Service | Port | Schema | Gateway prefixes |
 |---|---|---|---|
 | `centre-service` (new) | 9313 | `centre` | `/api/v1/centre/**`, `/api/v1/dev/centre/**` (dev profile only), `/api-docs/centre` |
-| `cbt-service` | 9311 | `cbt` | new `POST /cbt/rooms/{roomId}/seats/{seat}/back-in-service`, `POST/GET /cbt/rooms/{roomId}/checks`, `GET /cbt/rooms/{roomId}/faults`; new internal `GET /internal/cbt/centres/{centreId}/rooms`; changelog `005-seat-faults-and-checks.sql` |
+| `cbt-service` | 9311 | `cbt` | new `POST /cbt/rooms/{roomId}/seats/{seat}/back-in-service`, `POST/GET /cbt/rooms/{roomId}/checks`, `GET /cbt/rooms/{roomId}/faults`; new internal `GET /internal/cbt/centres/{centreId}/rooms` and `/computers`; changelog `005-seat-faults-and-checks.sql` |
 | `registration-service` | 9307 | `registration` | new internal `POST /internal/registration/students/status` (bulk registered or not, for the centre list) |
 | `notification-service` | 9303 | `notification` | changelog `015-centre-templates.sql` |
 
@@ -317,6 +317,8 @@ as before (`GET /cbt/centres` `workingSeats`).
   `checkedOn` in the future → `400`. Audited `CBT_ROOM_CHECKED`.
 - `GET /cbt/rooms/{roomId}/checks` → `{"last":Check|null,"label":"Last checked 9 Feb by Bisi Ade","items":[Check…]}` with Check =
   `{"id","checkedOn","allWorking","faultySeats":[],"note","by","at"}`.
+- Internal (reporting-service, DR-06): `GET /internal/cbt/centres/{centreId}/computers` → `{"total":70,"working":67,"outOfService":3}`
+  (read-only; an unknown centre answers zeros).
 - Internal: `GET /internal/cbt/centres/{centreId}/rooms` → `{"items":[{"id","name","letter","seats","computers","outOfOrder":["A-27"],
   "workingSeats":39}],"lastCheck":Check|null}` (centre-service's CD-01 and CD-07).
 
@@ -325,13 +327,15 @@ as before (`GET /cbt/centres` `workingSeats`).
 ### centre-service serves (to reporting-service)
 - `GET /internal/centre/attendance?since=<instant>` → `{"items":[{"studentId","centreId","sessionId","kind":"TUTORIAL","status":"PRESENT|LATE|ABSENT","at"}]}`
   every mark made or changed at or after `since` (both kinds of session; `kind` is `TUTORIAL` or `PAPER_EXAM`; cancelled sessions left
-  out; at most 50,000 rows per call, oldest first — call again with the last `at`).
+  out; at most 50,000 rows per call, oldest first — call again with the last `at`). `ABSENT` rows are included, "not marked" students are
+  not; `LATE` counts as attended. reporting-service treats a 404 or 503 from here as "no check-ins".
 
 ### centre-service reads (from reporting-service, `ODEL_REPORTING_URL`, default `http://127.0.0.1:9314`)
 - `GET /internal/reporting/activity/students?centreId=&ids=` → `{"items":[{"studentId","lastActiveAt":"…|null","inactive":true,
   "daysInactive":16,"attendancePercent":67|null}],"computedAt":"…"}`. With `ids` omitted: every student of the centre.
 - `GET /internal/reporting/activity/centres/{centreId}/summary` → `{"students":412,"inactive":37,"weeklyActivePercent":71,"computedAt"}`.
-Not reachable → activity marked unavailable, never an error to the coordinator.
+Null fields are left out of reporting-service's replies (a never-active student has no `lastActiveAt`; `attendancePercent` is absent
+until there is a register): centre-service reads both as empty. Not reachable → activity marked unavailable, never an error to the coordinator.
 
 ### Other services centre-service reads
 academic `GET /internal/academic/semesters`, `/internal/academic/coordinators`, `/internal/academic/reference` (programmes, centres with

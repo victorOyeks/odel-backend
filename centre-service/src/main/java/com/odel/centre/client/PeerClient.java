@@ -129,7 +129,8 @@ public class PeerClient {
     // ---- cbt (a cbt-service that is not running answers "no rooms known")
     public Optional<CentreRooms> centreRooms(UUID centreId) {
         try {
-            return Optional.ofNullable(cached("rooms" + centreId, 5_000, () -> internal.getAt(props.cbtUrl(), "/internal/cbt/centres/" + centreId + "/rooms", CentreRooms.class)));
+            // Not cached: a computer put back in service shows at once on CD-01 and CD-07.
+            return Optional.ofNullable(internal.getAt(props.cbtUrl(), "/internal/cbt/centres/" + centreId + "/rooms", CentreRooms.class));
         } catch (RuntimeException e) {
             log.warn("cbt-service rooms not read: {}", e.getMessage());
             return Optional.empty();
