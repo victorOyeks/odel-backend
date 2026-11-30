@@ -20,11 +20,21 @@ public class CbtInternalController {
     private final SlotRepository slots;
     private final CandidateRepository candidates;
     private final AttemptRepository attempts;
+    private final com.odel.cbt.service.RoomComputers computers;
 
-    public CbtInternalController(SlotRepository slots, CandidateRepository candidates, AttemptRepository attempts) {
+    public CbtInternalController(SlotRepository slots, CandidateRepository candidates, AttemptRepository attempts,
+                                 com.odel.cbt.service.RoomComputers computers) {
         this.slots = slots;
         this.candidates = candidates;
         this.attempts = attempts;
+        this.computers = computers;
+    }
+
+    /** centre-service (B7 · CD-01, CD-07): a centre's rooms with their out-of-order seats, working computers and the last check. */
+    @GetMapping("/centres/{centreId}/rooms")
+    public Map<String, Object> centreRooms(@PathVariable UUID centreId) {
+        TenantContext.require();
+        return computers.centreRooms(centreId);
     }
 
     @GetMapping("/attempts")

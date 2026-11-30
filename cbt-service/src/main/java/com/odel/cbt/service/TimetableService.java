@@ -41,10 +41,11 @@ public class TimetableService {
     private final AuditService audit;
     private final CbtClock clock;
     private final CbtProperties props;
+    private final SeatFaultLog faultLog;
 
     public TimetableService(SlotRepository slots, SittingRepository sittings, CandidateRepository candidates, AttemptRepository attempts,
                             ExamClient exams, PeerClient peers, FeeCheck fees, Rooms rooms, SemesterDirectory calendar, Notifier notifier,
-                            AuditService audit, CbtClock clock, CbtProperties props) {
+                            AuditService audit, CbtClock clock, CbtProperties props, SeatFaultLog faultLog) {
         this.slots = slots;
         this.sittings = sittings;
         this.candidates = candidates;
@@ -58,6 +59,7 @@ public class TimetableService {
         this.audit = audit;
         this.clock = clock;
         this.props = props;
+        this.faultLog = faultLog;
     }
 
     // ------------------------------------------------------------------ exams and centres
@@ -106,15 +108,37 @@ public class TimetableService {
     public RoomView outOfOrder(UUID roomId, OutOfOrderIn in, AuditService.Actor actor) {
         CbtCentre c = rooms.centreOfRoom(roomId);
         Rooms.RoomInfo r = rooms.room(c, roomId);
-        Set<String> seats = new TreeSet<>();
+        Set<String> seats = normaliseSeats(r, in.seats());
+        RoomView v = applySeats(c, r, seats, actor, in.note(), in.backBy(), null, null);
+        RoomSetup setup = rooms.setup(roomId, c.id());
+        setup.setNote(in.note() == null || in.note().isBlank() ? null : in.note().trim());
+        audit.record(new AuditService.Entry(TenantContext.require(), actor, "CBT_SEATS_OUT_OF_ORDER", "CBT", roomId,
+                r.name() + " at " + c.name() + ": " + (seats.isEmpty() ? "every computer working" : String.join(", ", seats) + " out of order"), null, null));
+        return v;
+    }
+
+    /** The seats named, as labels of this room ("a27" → A-27); a seat that is not in the room → 400. */
+    public SortedSet<String> normaliseSeats(Rooms.RoomInfo r, Collection<String> in) {
+        SortedSet<String> seats = new TreeSet<>();
         Set<String> all = new HashSet<>(r.allSeats(true));
-        for (String s : in.seats() == null ? List.<String>of() : in.seats()) {
+        for (String s : in == null ? List.<String>of() : in) {
             String n = SeatLabels.normalise(s);
             if (n == null || !all.contains(n)) throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Check the seat numbers.",
                     Map.of("seats", (n == null ? s : n) + " is not a seat in " + r.name() + " (" + SeatLabels.label(r.letter(), 1) + " to "
                             + SeatLabels.label(r.letter(), Math.max(1, r.computers())) + ")."));
             seats.add(n);
         }
+        return seats;
+    }
+
+    /**
+     * Sets the room's out-of-order seats. A seat newly out of order that is given to a candidate in a sitting not yet ended → 409
+     * seat_in_use. Each seat's fault is opened or closed beside it (B7: back in service, checks).
+     */
+    @Transactional
+    public RoomView applySeats(CbtCentre c, Rooms.RoomInfo r, Set<String> seats, AuditService.Actor actor, String note, LocalDate backBy,
+                               LocalDate fixedOn, String fixNote) {
+        UUID roomId = r.id();
         Instant now = clock.now();
         for (Sitting st : sittings.forRoom(roomId)) {
             if (st.ended()) continue;
@@ -129,12 +153,10 @@ public class TimetableService {
         }
         RoomSetup setup = rooms.setup(roomId, c.id());
         setup.setOutOfOrderSeats(seats);
-        setup.setNote(in.note() == null || in.note().isBlank() ? null : in.note().trim());
         setup.setUpdatedAt(now);
-        audit.record(new AuditService.Entry(TenantContext.require(), actor, "CBT_SEATS_OUT_OF_ORDER", "CBT", roomId,
-                r.name() + " at " + c.name() + ": " + (seats.isEmpty() ? "every computer working" : String.join(", ", seats) + " out of order"), null, null));
+        faultLog.sync(c.id(), roomId, r.outOfOrder(), seats, note, backBy, actor.name(), fixedOn, fixNote);
         Rooms.RoomInfo after = new Rooms.RoomInfo(r.id(), r.name(), r.letter(), r.seats(), r.computers(), seats);
-        return new RoomView(r.id(), r.name(), r.letter(), r.seats(), r.computers(), List.copyOf(seats), after.workingSeats(true).size());
+        return new RoomView(r.id(), r.name(), r.letter(), r.seats(), r.computers(), List.copyOf(new TreeSet<>(seats)), after.workingSeats(true).size());
     }
 
     // ------------------------------------------------------------------ the plan

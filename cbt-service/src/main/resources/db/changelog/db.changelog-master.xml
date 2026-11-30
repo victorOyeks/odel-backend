@@ -11,4 +11,5 @@
     <include file="db/changelog/002-cbt-flags.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/003-hall-computers.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/004-removed-computer-changes.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/005-seat-faults-and-checks.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>
