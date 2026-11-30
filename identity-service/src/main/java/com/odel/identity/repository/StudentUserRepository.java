@@ -14,4 +14,8 @@ import java.util.UUID;
 public interface StudentUserRepository extends JpaRepository<User, UUID> {
     @Query("select u from User u where u.id = ?1")
     Optional<User> findInTenant(UUID id);
+
+    /** reporting-service (B7): every student account of the university that has signed in at least once. */
+    @Query("select u from User u where u.studentId is not null and u.lastSignInAt is not null")
+    java.util.List<User> studentsSignedIn();
 }
