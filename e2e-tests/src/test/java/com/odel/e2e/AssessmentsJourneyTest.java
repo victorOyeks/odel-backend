@@ -778,9 +778,11 @@ class AssessmentsJourneyTest {
         u.put("branding", Map.of("primaryColor", "#1A2368", "accentColor", "#C27808"));
         assertThat(chuka.post("/api/v1/platform/tenants", u).status()).isEqualTo(201);
         Browser other = staffAt("admin@" + otherDomain, otherHost);
-        LocalDate s1 = today.minusDays(60), e1 = today.plusDays(90);
+        LocalDate s1 = today.minusDays(60), e1 = today.plusDays(90), s2 = e1.plusDays(10), e2 = s2.plusDays(120);
         ok(other.post("/api/v1/academic/sessions", Map.of("name", sessionName, "makeActive", true, "semesters", List.of(
-                Map.of("number", 1, "startsOn", s1.toString(), "endsOn", e1.toString())))), 201);
+                Map.of("number", 1, "startsOn", s1.toString(), "endsOn", e1.toString(), "registration",
+                        Map.of("opensOn", today.minusDays(1).toString(), "closesOn", today.plusDays(5).toString(), "lateClosesOn", today.plusDays(10).toString())),
+                Map.of("number", 2, "startsOn", s2.toString(), "endsOn", e2.toString())))), 201);
 
         assertThat(other.get("/api/v1/assessments/" + quizId).status()).isEqualTo(404);
         assertThat(other.get("/api/v1/assessments/courses/" + course.get("CSC 201")).status()).isEqualTo(404);

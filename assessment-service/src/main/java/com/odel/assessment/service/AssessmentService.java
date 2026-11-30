@@ -280,6 +280,7 @@ public class AssessmentService {
             assessment.setSessionId(term.sessionId());
             assessment.setSessionName(term.sessionName());
             assessment.setStatus(Assessment.Status.DRAFT);
+            assessment.setTotalMarks(BigDecimal.ZERO);
             assessment.setCreatedById(cu.userId());
             assessment.setCreatedByName(actorName);
             assessment.setCreatedAt(clock.instant());
