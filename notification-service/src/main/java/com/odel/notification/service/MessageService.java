@@ -1,22 +1,14 @@
 package com.odel.notification.service;
 
-import com.odel.notification.dto.MessageDtos.*;
-
-import com.odel.notification.service.jobs.EmailJob;
-import com.odel.notification.service.jobs.PushJob;
+import com.odel.notification.dto.MessageDtos.Message;
+import com.odel.notification.dto.MessageDtos.TenantLook;
 import com.odel.notification.entity.Notification;
 import com.odel.notification.entity.PushToken;
 import com.odel.notification.repository.NotificationRepository;
 import com.odel.notification.repository.PushTokenRepository;
-
-import com.odel.common.*;
-import com.odel.common.tenancy.*;
-import com.odel.common.security.*;
-import com.odel.common.audit.*;
-import com.odel.common.files.*;
-import com.odel.notification.service.jobs.*;
-
+import com.odel.notification.service.jobs.EmailJob;
 import com.odel.notification.service.jobs.JobService;
+import com.odel.notification.service.jobs.PushJob;
 import com.odel.common.tenancy.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -25,80 +17,157 @@ import org.springframework.web.util.HtmlUtils;
 
 import java.sql.Timestamp;
 import java.time.Clock;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * One way to tell people things: email, the in-app bell and push, all from templates.
  * No SMS or WhatsApp (owner's decision, 24 Nov 2026). Email and push are sent by the worker.
+ * A person who turned a category's email off (notification settings, B9) still gets the bell item; the email is recorded as SKIPPED.
  */
 @Service
 public class MessageService {
+    static final String TURNED_OFF = "Not sent: turned off in notification settings";
+
     private final Templates templates;
     private final JdbcTemplate jdbc;
     private final JobService jobs;
     private final NotificationRepository notifications;
     private final PushTokenRepository pushTokens;
+    private final PreferenceService preferences;
     private final Clock clock;
 
     public MessageService(Templates templates, JdbcTemplate jdbc, JobService jobs, NotificationRepository notifications,
-                          PushTokenRepository pushTokens, Clock clock) {
+                          PushTokenRepository pushTokens, PreferenceService preferences, Clock clock) {
         this.templates = templates;
         this.jdbc = jdbc;
         this.jobs = jobs;
         this.notifications = notifications;
         this.pushTokens = pushTokens;
+        this.preferences = preferences;
         this.clock = clock;
     }
 
     /** Runs in the current tenant. Returns the email's outbound id, or null when there is no email template. */
     @Transactional
-    public UUID send(Message m) {
-        UUID tenantId = TenantContext.require();
-        TenantLook tenant = m.tenant();
-        Map<String, Object> vars = new HashMap<>(m.vars());
-        vars.putIfAbsent("universityName", tenant.name());
+    public UUID send(Message message) {
+        return sendAll(List.of(message)).get(0);
+    }
 
-        UUID emailId = null;
-        var email = templates.find(tenantId, m.templateKey(), Templates.Channel.EMAIL);
-        if (email.isPresent() && m.email() != null) {
-            String subject = Templates.render(email.get().subject(), vars);
-            String body = Templates.render(email.get().body(), vars);
-            emailId = UUID.randomUUID();
-            jdbc.update("""
-                    insert into outbound_messages (id, tenant_id, user_id, channel, template_key, to_address, from_name, subject, body, html_body, status, created_at, attachments)
-                    values (?, ?, ?, 'EMAIL', ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?::jsonb)""",
-                    emailId, tenantId, m.userId(), m.templateKey(), m.email(), tenant.shortName(), subject, body, html(tenant, subject, body),
-                    Timestamp.from(clock.instant()), attachmentsJson(m));
+    /** Many messages in one transaction (welcome emails to a whole intake). Returns each email's id, in order. */
+    @Transactional
+    public List<UUID> sendAll(List<Message> messages) {
+        UUID tenantId = TenantContext.require();
+        Set<String> emailsOff = preferences.emailsTurnedOff(tenantId, userIdsOf(messages));
+        Map<String, Optional<Templates.Template>> templatesSeen = new HashMap<>();
+        List<UUID> emailIds = new ArrayList<>(messages.size());
+        for (Message message : messages) {
+            Map<String, Object> vars = new HashMap<>(message.vars());
+            vars.putIfAbsent("universityName", message.tenant().name());
+            emailIds.add(queueEmail(tenantId, message, vars, emailsOff, templatesSeen));
+            addBellItem(tenantId, message, vars, templatesSeen);
+            queuePushes(tenantId, message, vars, templatesSeen);
+        }
+        return emailIds;
+    }
+
+    private static Set<UUID> userIdsOf(List<Message> messages) {
+        Set<UUID> ids = new HashSet<>();
+        for (Message message : messages) {
+            if (message.userId() != null) {
+                ids.add(message.userId());
+            }
+        }
+        return ids;
+    }
+
+    /** A template looked up once per batch, not once per person. */
+    private Optional<Templates.Template> template(UUID tenantId, String key, Templates.Channel channel,
+                                                  Map<String, Optional<Templates.Template>> seen) {
+        String cacheKey = key + "|" + channel;
+        Optional<Templates.Template> found = seen.get(cacheKey);
+        if (found == null) {
+            found = templates.find(tenantId, key, channel);
+            seen.put(cacheKey, found);
+        }
+        return found;
+    }
+
+    private UUID queueEmail(UUID tenantId, Message message, Map<String, Object> vars, Set<String> emailsOff,
+                            Map<String, Optional<Templates.Template>> seen) {
+        Optional<Templates.Template> email = template(tenantId, message.templateKey(), Templates.Channel.EMAIL, seen);
+        if (email.isEmpty() || message.email() == null) {
+            return null;
+        }
+        String subject = Templates.render(email.get().subject(), vars);
+        String body = Templates.render(email.get().body(), vars);
+        boolean turnedOff = emailTurnedOff(message, emailsOff);
+        UUID emailId = UUID.randomUUID();
+        TenantLook tenant = message.tenant();
+        jdbc.update("""
+                insert into outbound_messages (id, tenant_id, user_id, channel, template_key, to_address, from_name, subject, body, html_body,
+                    status, last_error, created_at, attachments)
+                values (?, ?, ?, 'EMAIL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)""",
+                emailId, tenantId, message.userId(), message.templateKey(), message.email(), tenant.shortName(), subject, body,
+                html(tenant, subject, body),
+                turnedOff ? "SKIPPED" : "QUEUED",
+                turnedOff ? TURNED_OFF : null,
+                Timestamp.from(clock.instant()),
+                attachmentsJson(message));
+        if (!turnedOff) {
             jobs.enqueue(EmailJob.TYPE, Map.of("id", emailId.toString()));
         }
-
-        if (m.userId() != null) {
-            templates.find(tenantId, m.templateKey(), Templates.Channel.IN_APP).ifPresent(t -> {
-                Notification n = new Notification();
-                n.setId(UUID.randomUUID());
-                n.setUserId(m.userId());
-                n.setType(m.templateKey());
-                n.setTitle(Templates.render(t.subject(), vars));
-                n.setBody(Templates.render(t.body(), vars));
-                n.setLink(m.link());
-                n.setCreatedAt(clock.instant());
-                notifications.save(n);
-            });
-            templates.find(tenantId, m.templateKey(), Templates.Channel.PUSH).ifPresent(t -> {
-                for (PushToken token : pushTokens.findByUserId(m.userId())) {
-                    UUID id = UUID.randomUUID();
-                    jdbc.update("""
-                            insert into outbound_messages (id, tenant_id, user_id, channel, template_key, to_address, subject, body, status, created_at)
-                            values (?, ?, ?, 'PUSH', ?, ?, ?, ?, 'QUEUED', ?)""",
-                            id, tenantId, m.userId(), m.templateKey(), token.getToken(), Templates.render(t.subject(), vars),
-                            Templates.render(t.body(), vars), Timestamp.from(clock.instant()));
-                    jobs.enqueue(PushJob.TYPE, Map.of("id", id.toString(), "link", m.link() == null ? "" : m.link()));
-                }
-            });
-        }
         return emailId;
+    }
+
+    /** True when the person turned this kind of email off (never for payments or sign-in and security). */
+    static boolean emailTurnedOff(Message message, Set<String> emailsOff) {
+        if (message.userId() == null) {
+            return false;
+        }
+        NotificationCategory category = NotificationCategory.forTemplate(message.templateKey());
+        if (!category.emailCanBeTurnedOff()) {
+            return false;
+        }
+        return emailsOff.contains(message.userId() + "|" + category.name());
+    }
+
+    private void addBellItem(UUID tenantId, Message message, Map<String, Object> vars, Map<String, Optional<Templates.Template>> seen) {
+        if (message.userId() == null) {
+            return;
+        }
+        Optional<Templates.Template> bell = template(tenantId, message.templateKey(), Templates.Channel.IN_APP, seen);
+        if (bell.isEmpty()) {
+            return;
+        }
+        Notification item = new Notification();
+        item.setId(UUID.randomUUID());
+        item.setUserId(message.userId());
+        item.setType(message.templateKey());
+        item.setTitle(Templates.render(bell.get().subject(), vars));
+        item.setBody(Templates.render(bell.get().body(), vars));
+        item.setLink(message.link());
+        item.setCreatedAt(clock.instant());
+        notifications.save(item);
+    }
+
+    private void queuePushes(UUID tenantId, Message message, Map<String, Object> vars, Map<String, Optional<Templates.Template>> seen) {
+        if (message.userId() == null) {
+            return;
+        }
+        Optional<Templates.Template> push = template(tenantId, message.templateKey(), Templates.Channel.PUSH, seen);
+        if (push.isEmpty()) {
+            return;
+        }
+        String link = message.link() == null ? "" : message.link();
+        for (PushToken token : pushTokens.findByUserId(message.userId())) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("""
+                    insert into outbound_messages (id, tenant_id, user_id, channel, template_key, to_address, subject, body, status, created_at)
+                    values (?, ?, ?, 'PUSH', ?, ?, ?, ?, 'QUEUED', ?)""",
+                    id, tenantId, message.userId(), message.templateKey(), token.getToken(), Templates.render(push.get().subject(), vars),
+                    Templates.render(push.get().body(), vars), Timestamp.from(clock.instant()));
+            jobs.enqueue(PushJob.TYPE, Map.of("id", id.toString(), "link", link));
+        }
     }
 
     private String attachmentsJson(Message m) {
@@ -117,14 +186,6 @@ public class MessageService {
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
-
-    /** Many messages in one transaction (welcome emails to a whole intake). Returns each email's id, in order. */
-    @Transactional
-    public java.util.List<UUID> sendAll(java.util.List<Message> messages) {
-        java.util.List<UUID> ids = new java.util.ArrayList<>(messages.size());
-        for (Message m : messages) ids.add(send(m));
-        return ids;
-    }
 
     /** A plain, light email in the university's colour: readable on any phone, no images to download. */
     static String html(TenantLook tenant, String subject, String text) {

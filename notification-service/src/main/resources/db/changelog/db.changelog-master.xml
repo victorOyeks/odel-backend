@@ -22,4 +22,7 @@
     <include file="db/changelog/013-cbt-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/014-results-templates.sql" relativeToChangelogFile="false"/>
     <include file="db/changelog/015-centre-templates.sql" relativeToChangelogFile="false"/>
+    <!-- 016 is B8's (assessments); B9 starts at 017. -->
+    <include file="db/changelog/017-support-templates.sql" relativeToChangelogFile="false"/>
+    <include file="db/changelog/018-preferences.sql" relativeToChangelogFile="false"/>
 </databaseChangeLog>

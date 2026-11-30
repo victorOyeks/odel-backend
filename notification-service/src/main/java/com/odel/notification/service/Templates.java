@@ -40,6 +40,22 @@ public class Templates {
                 key, channel.name(), tenantId, TenantContext.PLATFORM_TENANT_ID, tenantId).stream().findFirst();
     }
 
+    /** The placeholder names a template text uses, in order of first use ({{name}} and {{name|fallback}} both give "name"). */
+    public static java.util.List<String> placeholders(String text) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        if (text == null) {
+            return names;
+        }
+        Matcher matcher = VAR.matcher(text);
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            if (!names.contains(name)) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
     /**
      * Replaces {{name}}; a placeholder with no value is an error, so a message never goes out half-filled. {{name|text}}
      * uses text when the value is missing (used only where an older sender may not pass it yet).
