@@ -90,11 +90,21 @@ public class RegistrationService {
     /** What the student may do now, and why not (the gate shared by the overview and submit). */
     record Gate(boolean canRegister, Blocked blocked, LocalDate registerBy, boolean late) {}
 
-    Gate gate(StudentRef s, CalendarService.Choice c, FeeView fee, Registration existing, List<RegistrationRequest> reqs) {
+    Gate gate(StudentRef s, CalendarService.Choice c, FeeView fee, FeeView earlierFee, Registration existing, List<RegistrationRequest> reqs) {
         LocalDate today = c.today();
         Window w = c.window();
-        if ("SUSPENDED".equals(s.status())) return blocked("suspended", "Your account is suspended. Contact the ODeL office.");
-        if (existing != null) return blocked("already_registered", "You have already registered for this semester. Ask for a course change instead.");
+        if ("SUSPENDED".equals(s.status())) {
+            return blocked("suspended", "Your account is suspended. Contact the ODeL office.");
+        }
+        if ("GRADUATED".equals(s.status())) {
+            return blocked(GRADUATED, GRADUATED_MESSAGE);
+        }
+        if (c.closed()) {
+            return blocked(CalendarService.SEMESTER_CLOSED, CalendarService.closedMessage(c.semester()));
+        }
+        if (existing != null) {
+            return blocked("already_registered", "You have already registered for this semester. Ask for a course change instead.");
+        }
         LocalDate registerBy = null;
         boolean late = false;
         switch (w.state()) {
@@ -118,16 +128,76 @@ public class RegistrationService {
                 }
             }
         }
+        if (earlierFee != null) {
+            String earlierLabel = earlierFee.label().replace("Platform fee · ", "");
+            Blocked earlier = new Blocked(EARLIER_FEE_NOT_PAID, "Pay the platform fee for " + earlierLabel
+                    + " first: you registered for that semester but its fee is not paid. Registration opens as soon as it is confirmed.");
+            return new Gate(false, earlier, registerBy, late);
+        }
         if (fee.required() && !fee.paid()) {
             return switch (fee.status()) {
                 case "CONFIRMING" -> new Gate(false, new Blocked("fee_confirming",
                         "We are confirming your payment. Do not pay again: registration opens as soon as it is confirmed."), registerBy, late);
                 case "UNKNOWN" -> new Gate(false, new Blocked("fee_unknown", "We could not check your fee just now. Try again in a minute."), registerBy, late);
-                default -> new Gate(false, new Blocked("fee_not_paid", "Pay the ₦15,000 platform fee for " + fee.label().replace("Platform fee · ", "")
+                default -> new Gate(false, new Blocked("fee_not_paid", "Pay the platform fee for " + fee.label().replace("Platform fee · ", "")
                         + " first. Registration opens as soon as it is confirmed."), registerBy, late);
             };
         }
         return new Gate(true, null, registerBy, late);
+    }
+
+    static final String GRADUATED = "graduated";
+    static final String GRADUATED_MESSAGE = "You have graduated, so there is nothing more to register. Your results and statements stay under Results.";
+    static final String EARLIER_FEE_NOT_PAID = "earlier_fee_not_paid";
+
+    /**
+     * B11: the newest earlier semester the student registered for whose fee is still not paid (a reversed payment, or registered while the
+     * fee block was off). Null when there is none, or when the answer is not known (an outage never blocks twice).
+     */
+    FeeView earlierUnpaidFee(StudentRef s, UUID semesterId) {
+        Registration earlier = tx.execute(t -> newestOtherRegistration(s.id(), semesterId));
+        if (earlier == null) {
+            return null;
+        }
+        String label = CalendarService.label(earlier.getSessionName(), earlier.getSemesterNumber());
+        FeeView fee = fees.fee(s.id(), earlier.getSemesterId(), label);
+        if (!fee.required() || fee.paid()) {
+            return null;
+        }
+        if (!"NOT_PAID".equals(fee.status())) {
+            return null;
+        }
+        return fee;
+    }
+
+    private Registration newestOtherRegistration(UUID studentId, UUID semesterId) {
+        for (Registration registration : registrations.allForStudent(studentId)) {
+            if (!registration.getSemesterId().equals(semesterId)) {
+                return registration;
+            }
+        }
+        return null;
+    }
+
+    /** The error for a refused submit: 402 for an unpaid fee (with the payments link), 403 suspended or graduated, else 409. */
+    private static ApiException refusal(Blocked blocked) {
+        String code = blocked.code();
+        boolean unpaid = code.equals("fee_not_paid") || code.equals(EARLIER_FEE_NOT_PAID);
+        HttpStatus status = HttpStatus.CONFLICT;
+        if (unpaid) {
+            status = HttpStatus.PAYMENT_REQUIRED;
+        }
+        if (code.equals("fee_unknown")) {
+            status = HttpStatus.SERVICE_UNAVAILABLE;
+        }
+        if (code.equals("suspended") || code.equals(GRADUATED)) {
+            status = HttpStatus.FORBIDDEN;
+        }
+        Map<String, Object> extra = null;
+        if (unpaid) {
+            extra = Map.of("payPath", "/payments");
+        }
+        return new ApiException(status, code, blocked.message(), null, extra);
     }
 
     private static Gate blocked(String code, String message) {
@@ -148,7 +218,8 @@ public class RegistrationService {
         FeeView fee = fees.fee(s.id(), c.semesterId(), label);
         Registration existing = tx.execute(t -> registrations.forStudent(s.id(), c.semesterId()).orElse(null));
         List<RegistrationRequest> reqs = tx.execute(t -> requests.forStudent(s.id(), c.semesterId()));
-        Gate g = gate(s, c, fee, existing, reqs);
+        FeeView earlierFee = earlierUnpaidFee(s, c.semesterId());
+        Gate g = gate(s, c, fee, earlierFee, existing, reqs);
         RegistrationView reg = existing == null ? null : view(existing, c, false);
         Map<UUID, UUID> coord = coordinators.byCentre();
         RequestDtos.RequestView late = reqs.stream().filter(r -> r.getKind() == RegistrationRequest.Kind.LATE).findFirst()
@@ -235,16 +306,10 @@ public class RegistrationService {
         FeeView fee = fees.fee(s.id(), c.semesterId(), label);
         Registration existing = tx.execute(t -> registrations.forStudent(s.id(), c.semesterId()).orElse(null));
         List<RegistrationRequest> reqs = tx.execute(t -> requests.forStudent(s.id(), c.semesterId()));
-        Gate g = gate(s, c, fee, existing, reqs);
+        FeeView earlierFee = earlierUnpaidFee(s, c.semesterId());
+        Gate g = gate(s, c, fee, earlierFee, existing, reqs);
         if (!g.canRegister()) {
-            String code = g.blocked().code();
-            HttpStatus st = switch (code) {
-                case "fee_not_paid" -> HttpStatus.PAYMENT_REQUIRED;
-                case "fee_unknown" -> HttpStatus.SERVICE_UNAVAILABLE;
-                case "suspended" -> HttpStatus.FORBIDDEN;
-                default -> HttpStatus.CONFLICT;
-            };
-            throw new ApiException(st, code, g.blocked().message(), null, code.equals("fee_not_paid") ? Map.of("payPath", "/payments") : null);
+            throw refusal(g.blocked());
         }
         CourseRules.Limits l = rules.limits(s.programmeId(), s.level());
         Offer o = offer(s, c);

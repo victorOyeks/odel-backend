@@ -41,6 +41,19 @@ public class CalendarService {
         public boolean none() { return semester == null; }
 
         public UUID semesterId() { return semester == null ? null : semester.id(); }
+
+        /** B11: the director closed this semester; it takes no registrations, late requests or course changes. */
+        public boolean closed() {
+            return semester != null && "CLOSED".equals(semester.status());
+        }
+    }
+
+    public static final String SEMESTER_CLOSED = "semester_closed";
+
+    /** "2026/2027 · 1st semester is closed. ..." for every refused change to a closed semester. */
+    public static String closedMessage(SemesterInfo semester) {
+        return label(semester.sessionName(), semester.number()) + " is closed, so registrations can no longer change. "
+                + "Your registered courses and slip stay as they are.";
     }
 
     public LocalDate today() {
@@ -64,10 +77,10 @@ public class CalendarService {
         if (cal == null || cal.currentSession() == null || cal.currentSession().semesters() == null) {
             return new Choice(null, Window.of(today, null, null, null, null), today);
         }
-        List<SemesterInfo> withWindow = cal.currentSession().semesters().stream().filter(s -> s.regOpensOn() != null && s.regClosesOn() != null).toList();
+        List<SemesterInfo> withWindow = openWithWindow(cal.currentSession().semesters());
         if (withWindow.isEmpty()) {
-            SemesterInfo first = cal.currentSession().semesters().isEmpty() ? null : cal.currentSession().semesters().get(0);
-            return new Choice(first, Window.of(today, null, null, null, null), today);
+            SemesterInfo shown = firstNotClosed(cal.currentSession().semesters());
+            return new Choice(shown, Window.of(today, null, null, null, null), today);
         }
         for (SemesterInfo s : withWindow) {
             Window w = window(s, today);
@@ -75,6 +88,32 @@ public class CalendarService {
         }
         SemesterInfo last = withWindow.get(withWindow.size() - 1);
         return new Choice(last, window(last, today), today);
+    }
+
+    /** The semesters that have a registration window and are not closed (B11: a closed semester is never the default). */
+    static List<SemesterInfo> openWithWindow(List<SemesterInfo> semesters) {
+        List<SemesterInfo> out = new java.util.ArrayList<>();
+        for (SemesterInfo semester : semesters) {
+            boolean hasWindow = semester.regOpensOn() != null && semester.regClosesOn() != null;
+            boolean closed = "CLOSED".equals(semester.status());
+            if (hasWindow && !closed) {
+                out.add(semester);
+            }
+        }
+        return out;
+    }
+
+    /** The first semester not closed; when every one is closed, the last (null for none). */
+    static SemesterInfo firstNotClosed(List<SemesterInfo> semesters) {
+        for (SemesterInfo semester : semesters) {
+            if (!"CLOSED".equals(semester.status())) {
+                return semester;
+            }
+        }
+        if (semesters.isEmpty()) {
+            return null;
+        }
+        return semesters.get(semesters.size() - 1);
     }
 
     public Window window(SemesterInfo s, LocalDate today) {
