@@ -218,7 +218,7 @@ public class TimetableService {
                 if (!from.getExamId().equals(exam.id())) throw new ApiException(HttpStatus.BAD_REQUEST, "invalid", c.getFullName() + " was not booked for this exam.");
                 if (c.getAttendance() != Candidate.Attendance.ABSENT) throw new ApiException(HttpStatus.CONFLICT, "not_absent",
                         c.getFullName() + " was not absent from " + from.getCourseCode() + ". Only absent candidates get a make-up.");
-                if (c.getMovedToCandidateId() != null) throw new ApiException(HttpStatus.CONFLICT, "already_booked", c.getFullName() + " already has a make-up booked.");
+                if (makeupLive(c)) throw new ApiException(HttpStatus.CONFLICT, "already_booked", c.getFullName() + " already has a make-up booked.");
                 UUID centre = moves.getOrDefault(c.getCentreId(), c.getCentreId());
                 who.add(new Student(c.getStudentId(), c.getUserId(), c.getMatricNumber(), c.getFullName(), c.getFirstName(), c.getEmail(), centre, c.getHomeCentreId(), c.getId()));
             }
@@ -659,6 +659,12 @@ public class TimetableService {
         return v;
     }
 
+    /** An absentee's make-up counts only while its sitting is live (a cancelled one frees her to be booked again). */
+    private boolean makeupLive(Candidate c) {
+        if (c.getMovedToCandidateId() == null) return false;
+        return candidates.findInTenant(c.getMovedToCandidateId()).flatMap(n -> slots.findInTenant(n.getSlotId())).map(ExamSlot::live).orElse(false);
+    }
+
     @Transactional
     public int cancel(UUID id, CancelIn in, AuditService.Actor actor) {
         ExamSlot s = slot(id);
@@ -668,6 +674,14 @@ public class TimetableService {
         boolean published = s.getStatus() == ExamSlot.Status.PUBLISHED;
         s.setStatus(ExamSlot.Status.CANCELLED);
         s.setCancelledAt(now);
+        if (s.getKind() == ExamSlot.Kind.MAKEUP) for (Candidate c : candidates.forSlot(s.getId())) {
+            // the absentees it held are free to be booked again
+            if (c.getMovedFromCandidateId() == null) continue;
+            candidates.findInTenant(c.getMovedFromCandidateId()).filter(o -> c.getId().equals(o.getMovedToCandidateId())).ifPresent(o -> {
+                o.setMovedToCandidateId(null);
+                candidates.save(o);
+            });
+        }
         s.setCancelMessage(in == null || in.message() == null ? null : in.message().trim());
         s.setUpdatedAt(now);
         int told = 0;
@@ -837,6 +851,7 @@ public class TimetableService {
             m.put("reasonLabel", Views.absenceLabel(c.getAbsenceReason()));
             Candidate next = c.getMovedToCandidateId() == null ? null : byCand.get(c.getMovedToCandidateId());
             ExamSlot ms = next == null ? null : byId.get(next.getSlotId());
+            if (ms != null && !ms.live()) ms = null; // a cancelled make-up: she is Missed again and can be booked once more
             m.put("makeup", ms == null ? null : Map.of("slotId", ms.getId(), "label", Labels.at(ms.getStartsAt()), "status", ms.getStatus().name()));
             out.add(m);
         }
