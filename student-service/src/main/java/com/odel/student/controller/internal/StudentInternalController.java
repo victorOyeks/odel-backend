@@ -2,6 +2,9 @@ package com.odel.student.controller.internal;
 
 import com.odel.common.tenancy.TenantContext;
 import com.odel.student.dto.StudentDtos.*;
+import com.odel.student.dto.PromotionDtos.PromotionDone;
+import com.odel.student.dto.PromotionDtos.PromotionIn;
+import com.odel.student.service.PromotionService;
 import com.odel.student.service.StudentService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -14,10 +17,19 @@ import java.util.UUID;
 public class StudentInternalController {
     private final StudentService students;
     private final com.odel.student.service.ProfileService profiles;
+    private final PromotionService promotions;
 
-    public StudentInternalController(StudentService students, com.odel.student.service.ProfileService profiles) {
+    public StudentInternalController(StudentService students, com.odel.student.service.ProfileService profiles, PromotionService promotions) {
         this.students = students;
         this.profiles = profiles;
+        this.promotions = promotions;
+    }
+
+    /** academic-service (B11): levels and statuses when the next session starts (promoted, kept, graduated), or put back on undo. */
+    @PostMapping("/promotions")
+    public PromotionDone promotions(@RequestBody PromotionIn body) {
+        TenantContext.require();
+        return promotions.apply(body);
     }
 
     /** academic-service, for the setup checklist (steps 8 Import and 9 Welcome). */
