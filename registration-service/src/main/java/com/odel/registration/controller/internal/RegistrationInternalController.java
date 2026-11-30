@@ -50,6 +50,13 @@ public class RegistrationInternalController {
         return internal.studentSummary(studentId);
     }
 
+    /** reporting-service (B7): every registration of the semester with its course ids. */
+    @GetMapping("/registrations")
+    public Registrations registrations(@RequestParam(required = false) UUID semesterId) {
+        TenantContext.require();
+        return internal.registrations(semesterId);
+    }
+
     @GetMapping("/summary")
     public Summary summary(@RequestParam(required = false) UUID semesterId) {
         TenantContext.require();

@@ -33,4 +33,9 @@ public final class InternalDtos {
     public record FromResults(String fromSession, List<ResultCourse> items) {}
 
     public record FromResultsDone(int opened, int cleared) {}
+
+    /** reporting-service (B7): one registration of the semester. */
+    public record RegistrationRow(UUID studentId, UUID centreId, int courseCount, int totalUnits, List<UUID> courseIds) {}
+
+    public record Registrations(UUID semesterId, List<RegistrationRow> items) {}
 }

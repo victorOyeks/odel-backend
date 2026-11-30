@@ -2,6 +2,7 @@ package com.odel.registration.service;
 
 import com.odel.registration.dto.InternalDtos.*;
 import com.odel.registration.entity.Registration;
+import com.odel.registration.entity.RegistrationCourse;
 import com.odel.registration.entity.RegistrationRequest;
 import com.odel.registration.repository.*;
 import org.springframework.stereotype.Service;
@@ -72,5 +73,23 @@ public class InternalService {
                     reqs.stream().filter(r -> r.getKind() == RegistrationRequest.Kind.CHANGE).count(),
                     byCentre.entrySet().stream().map(e -> new CentreCount(e.getKey(), e.getValue())).toList());
         });
+    }
+
+    /** reporting-service (B7): every registration of a semester (default: the current one) with its course ids. */
+    public Registrations registrations(UUID semesterId) {
+        UUID sem = semesterId != null ? semesterId : calendar.pick(null).semesterId();
+        if (sem == null) return new Registrations(null, List.of());
+        return tx.execute(t -> {
+            List<Registration> regs = registrations.forSemester(sem);
+            List<RegistrationCourse> cs = regs.isEmpty() ? List.of() : courses.forRegistrations(regs.stream().map(Registration::getId).toList());
+            return new Registrations(sem, rows(regs, cs));
+        });
+    }
+
+    static List<RegistrationRow> rows(List<Registration> regs, List<RegistrationCourse> cs) {
+        Map<UUID, List<UUID>> byReg = new HashMap<>();
+        for (RegistrationCourse c : cs) byReg.computeIfAbsent(c.getRegistrationId(), k -> new ArrayList<>()).add(c.getCourseId());
+        return regs.stream().map(r -> new RegistrationRow(r.getStudentId(), r.getCentreId(), r.getCourseCount(), r.getTotalUnits(),
+                byReg.getOrDefault(r.getId(), List.of()))).toList();
     }
 }
