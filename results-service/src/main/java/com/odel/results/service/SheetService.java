@@ -471,7 +471,9 @@ public class SheetService {
             out.add(new CaRow(rowNo, matric, r == null ? null : r.getFullName(), problem == null ? ca : null, problem == null ? "READY" : "NEEDS_FIXING", problem));
         }
         if (out.isEmpty()) throw ApiException.badRequest("empty_file", "The file has no rows under the header.");
-        Set<String> inFile = out.stream().filter(x -> x.status().equals("READY")).map(x -> norm(x.matricNumber())).collect(Collectors.toSet());
+        // Not in the file: students on the sheet with no row in it at all. A student whose row needs fixing is in the file (counted
+        // under "need fixing"), not missing from it.
+        Set<String> inFile = out.stream().map(x -> norm(x.matricNumber())).filter(byMatric::containsKey).collect(Collectors.toSet());
         List<MissingStudent> missing = byMatric.values().stream().filter(r -> !inFile.contains(norm(r.getMatricNumber())))
                 .sorted(Comparator.comparing(SheetRow::getMatricNumber)).map(r -> new MissingStudent(r.getStudentId(), r.getMatricNumber(), r.getFullName())).toList();
         CaUpload u = new CaUpload();
