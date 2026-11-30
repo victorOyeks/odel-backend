@@ -556,7 +556,7 @@ public class ConsoleService {
                         "reason", c.getAbsenceReason() == null ? "NO_SHOW" : c.getAbsenceReason(), "reasonLabel", Views.absenceLabel(c.getAbsenceReason() == null ? "NO_SHOW" : c.getAbsenceReason())));
                 continue;
             }
-            answers += a.getEvents();
+            answers += a.getAnswered(); // questions answered, not saved changes: a flag or a changed answer is not another answer
             if (a.submitted()) submitted++;
             if (a.getStatus() == Attempt.Status.AWAITING_SYNC) {
                 int behind = Math.max(0, a.getClientLastSeq() - a.getAckedThrough());
