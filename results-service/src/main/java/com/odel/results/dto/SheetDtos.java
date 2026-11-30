@@ -42,7 +42,7 @@ public final class SheetDtos {
     public record Can(boolean edit, boolean submit, boolean approve, @JsonProperty("return") boolean ret, boolean requestChange) {}
 
     public record SheetView(UUID id, CourseView course, SemesterRef semester, Person lecturer, Named department, Named faculty, String status,
-                            String statusLabel, StepView step, String caSource, Weights weights, List<RowView> rows, Stats stats,
+                            String statusLabel, StepView step, String caSource, String caSourceLabel, Weights weights, List<RowView> rows, Stats stats,
                             List<Event> timeline, Returned returned, Can can) {}
 
     public record SheetItem(UUID id, CourseView course, Person lecturer, Named department, String status, String statusLabel, int students,

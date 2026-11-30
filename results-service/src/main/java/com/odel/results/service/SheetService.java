@@ -266,68 +266,122 @@ public class SheetService {
 
     // ------------------------------------------------------------------ typing (RS-02, RS-02b/c, RS-06b)
 
+    /** RS-02: the lecturer types coursework, an exam score where none came from exam marking, or a decision for a missing score. */
     @Transactional
     public RowView setRow(CurrentUser cu, UUID sheetId, UUID studentId, JsonNode body) {
         Sheet s = sheet(sheetId);
         access.requireLecturer(cu, s);
         requireEditable(s);
+        if (body.has("ca")) {
+            requireCaNotFromAssessments(s);
+        }
         SheetRow r = rows.find(sheetId, studentId).orElseThrow(ApiException::notFound);
         GradingInForce g = directory.grading(s.getSessionId());
         Rules rules = Directory.rulesFor(g, r.getProgrammeId());
         Map<String, Object> before = rowValues(r);
-        Map<String, String> f = new LinkedHashMap<>();
+        Map<String, String> problems = new LinkedHashMap<>();
         if (body.has("ca")) {
-            BigDecimal ca = number(body.get("ca"), "ca", f, "Coursework");
-            if (ca != null && (ca.signum() < 0 || ca.compareTo(BigDecimal.valueOf(rules.caWeight())) > 0 || !half(ca))) {
-                f.put("ca", "Coursework is out of " + rules.caWeight() + ": enter 0 to " + rules.caWeight() + " (halves allowed).");
-            } else if (!f.containsKey("ca")) r.setCa(ca == null ? null : ca.setScale(2, RoundingMode.HALF_UP));
+            typeCa(r, body.get("ca"), rules, problems);
         }
         if (body.has("exam")) {
-            if ("EXAM".equals(r.getExamSource())) {
-                throw new ApiException(HttpStatus.CONFLICT, "exam_from_cbt", r.getFullName() + "'s exam score comes from the exam marking ("
-                        + Labels.score(ResultMath.scaleExam(r.getExam(), r.getExamMax(), rules.examWeight())) + "). Ask the exam officer to correct it there.");
-            }
-            BigDecimal ex = number(body.get("exam"), "exam", f, "Exam");
-            if (ex != null && (ex.signum() < 0 || ex.compareTo(BigDecimal.valueOf(rules.examWeight())) > 0 || !half(ex))) {
-                f.put("exam", "Exam is out of " + rules.examWeight() + ": enter 0 to " + rules.examWeight() + " (halves allowed).");
-            } else if (!f.containsKey("exam")) {
-                if (ex == null) {
-                    r.setExam(null);
-                    r.setExamMax(null);
-                    r.setExamSource("NONE");
-                } else {
-                    r.setExam(ex.setScale(2, RoundingMode.HALF_UP));
-                    r.setExamMax(BigDecimal.valueOf(rules.examWeight()));
-                    r.setExamSource("TYPED");
-                    r.setExamStatus("SCORED");
-                }
-            }
+            typeExam(r, body.get("exam"), rules, problems);
         }
-        if (!f.isEmpty()) throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", f.values().iterator().next(), f);
+        if (!problems.isEmpty()) {
+            throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", problems.values().iterator().next(), problems);
+        }
         if (body.has("decision")) {
-            String d = body.get("decision").isNull() ? null : body.get("decision").asText().trim().toUpperCase(Locale.ROOT);
-            if (d != null && !d.equals("ABSENT") && !d.equals("INCOMPLETE")) {
-                throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Choose Absent or Incomplete.", Map.of("decision", "Choose Absent or Incomplete."));
-            }
-            ResultMath.Graded probe = ResultMath.grade(rules, r.getCa(), r.getExam(), r.getExamMax(), r.getExamStatus(), null);
-            if (d != null && probe.missing().isEmpty()) {
-                throw new ApiException(HttpStatus.CONFLICT, "nothing_missing", r.getFullName() + " has both scores. Absent and Incomplete are only for a missing score.");
-            }
-            r.setDecision(d);
+            decide(r, body.get("decision"), rules);
         }
-        if (body.has("ca") && s.getCaSource() == Sheet.CaSource.COURSEWORK) s.setCaSource(Sheet.CaSource.TYPED);
         regrade(s, List.of(r), g);
         r.setUpdatedAt(clock.instant());
         rows.save(r);
         s.setUpdatedAt(clock.instant());
         sheets.save(s);
+        auditTyping(cu, s, r, body, before);
+        return rowView(r, rules);
+    }
+
+    /** Coursework sent from Assessments (B8) is not typed over: the lecturer changes the source first. */
+    static void requireCaNotFromAssessments(Sheet s) {
+        if (s.getCaSource() == Sheet.CaSource.COURSEWORK) {
+            throw new ApiException(HttpStatus.CONFLICT, "ca_from_assessments", "Coursework on " + s.getCourseCode()
+                    + " comes from Assessments. To type or upload it here instead, change the coursework source to Typed first.");
+        }
+    }
+
+    private static void typeCa(SheetRow r, JsonNode value, Rules rules, Map<String, String> problems) {
+        BigDecimal ca = number(value, "ca", problems, "Coursework");
+        if (problems.containsKey("ca")) {
+            return;
+        }
+        boolean outOfRange = ca != null && (ca.signum() < 0 || ca.compareTo(BigDecimal.valueOf(rules.caWeight())) > 0 || !half(ca));
+        if (outOfRange) {
+            problems.put("ca", "Coursework is out of " + rules.caWeight() + ": enter 0 to " + rules.caWeight() + " (halves allowed).");
+            return;
+        }
+        if (ca == null) {
+            r.setCa(null);
+        } else {
+            r.setCa(ca.setScale(2, RoundingMode.HALF_UP));
+        }
+    }
+
+    private static void typeExam(SheetRow r, JsonNode value, Rules rules, Map<String, String> problems) {
+        if ("EXAM".equals(r.getExamSource())) {
+            BigDecimal scaled = ResultMath.scaleExam(r.getExam(), r.getExamMax(), rules.examWeight());
+            throw new ApiException(HttpStatus.CONFLICT, "exam_from_cbt", r.getFullName() + "'s exam score comes from the exam marking ("
+                    + Labels.score(scaled) + "). Ask the exam officer to correct it there.");
+        }
+        BigDecimal exam = number(value, "exam", problems, "Exam");
+        if (problems.containsKey("exam")) {
+            return;
+        }
+        boolean outOfRange = exam != null && (exam.signum() < 0 || exam.compareTo(BigDecimal.valueOf(rules.examWeight())) > 0 || !half(exam));
+        if (outOfRange) {
+            problems.put("exam", "Exam is out of " + rules.examWeight() + ": enter 0 to " + rules.examWeight() + " (halves allowed).");
+            return;
+        }
+        if (exam == null) {
+            r.setExam(null);
+            r.setExamMax(null);
+            r.setExamSource("NONE");
+            return;
+        }
+        r.setExam(exam.setScale(2, RoundingMode.HALF_UP));
+        r.setExamMax(BigDecimal.valueOf(rules.examWeight()));
+        r.setExamSource("TYPED");
+        r.setExamStatus("SCORED");
+    }
+
+    /** Absent or Incomplete, only for a row with something missing; null clears it. */
+    private static void decide(SheetRow r, JsonNode value, Rules rules) {
+        String decision = null;
+        if (!value.isNull()) {
+            decision = value.asText().trim().toUpperCase(Locale.ROOT);
+        }
+        if (decision != null && !decision.equals("ABSENT") && !decision.equals("INCOMPLETE")) {
+            throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Choose Absent or Incomplete.", Map.of("decision", "Choose Absent or Incomplete."));
+        }
+        ResultMath.Graded probe = ResultMath.grade(rules, r.getCa(), r.getExam(), r.getExamMax(), r.getExamStatus(), null);
+        if (decision != null && probe.missing().isEmpty()) {
+            throw new ApiException(HttpStatus.CONFLICT, "nothing_missing", r.getFullName() + " has both scores. Absent and Incomplete are only for a missing score.");
+        }
+        r.setDecision(decision);
+    }
+
+    private void auditTyping(CurrentUser cu, Sheet s, SheetRow r, JsonNode body, Map<String, Object> before) {
         AuditService.Actor actor = access.actor(cu);
-        String action = body.has("decision") && !body.has("ca") && !body.has("exam") ? "RESULTS_DECISION" : body.has("exam") ? "RESULTS_EXAM_TYPED" : "RESULTS_CA_TYPED";
+        String action = "RESULTS_CA_TYPED";
+        if (body.has("exam")) {
+            action = "RESULTS_EXAM_TYPED";
+        }
+        if (body.has("decision") && !body.has("ca") && !body.has("exam")) {
+            action = "RESULTS_DECISION";
+        }
         Map<String, Object> after = rowValues(r);
         audit.record(new AuditService.Entry(TenantContext.require(), actor, action, "result_sheet", s.getId(),
                 actor.name() + " changed " + r.getFullName() + " (" + r.getMatricNumber() + ") on " + s.getCourseCode() + ": " + describe(before, after),
                 before, withRefs(s, after)));
-        return rowView(r, rules);
     }
 
     static boolean half(BigDecimal v) {
@@ -382,6 +436,17 @@ public class SheetService {
         String when = s.getSubmittedAt() == null ? "" : " on " + Labels.shortDay(s.getSubmittedAt());
         throw new ApiException(HttpStatus.CONFLICT, "sheet_locked", s.getCourseCode() + " was submitted" + when
                 + " and is locked. Ask for a score change (Request a change).");
+    }
+
+    /** What the sheet shows next to the coursework column. */
+    static String caSourceLabel(Sheet.CaSource source) {
+        if (source == Sheet.CaSource.COURSEWORK) {
+            return "From assessments";
+        }
+        if (source == Sheet.CaSource.UPLOADED) {
+            return "Uploaded";
+        }
+        return "Typed";
     }
 
     @Transactional
@@ -499,6 +564,7 @@ public class SheetService {
         Sheet s = sheet(id);
         access.requireLecturer(cu, s);
         requireEditable(s);
+        requireCaNotFromAssessments(s);
         CaUpload u = uploads.findInTenant(uploadId).filter(x -> x.getSheetId().equals(id)).orElseThrow(ApiException::notFound);
         if (!"CHECKED".equals(u.getStatus())) throw new ApiException(HttpStatus.CONFLICT, "already_confirmed", "This file was already added to the sheet.");
         List<CaRow> list;
@@ -732,6 +798,7 @@ public class SheetService {
         return new SheetView(s.getId(), course(s), new SemesterRef(s.getSemesterId(), Directory.label(s.getSessionName(), s.getSemesterNumber())),
                 person(s.getLecturerId()), d == null ? null : new Named(d.id(), d.name()), f == null ? null : new Named(f.id(), f.name()),
                 s.getStatus().name(), statusLabel(s, steps), kind == null ? null : new StepView(s.getStep(), kind, Chain.with(kind)), s.getCaSource().name(),
+                caSourceLabel(s.getCaSource()),
                 new Weights(main.caWeight(), main.examWeight(), "coursework out of " + main.caWeight() + " + exam out of " + main.examWeight()),
                 rv, stats(list), timeline, returned, can);
     }

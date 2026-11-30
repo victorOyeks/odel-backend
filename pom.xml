@@ -35,6 +35,7 @@
         <module>results-service</module>
         <module>centre-service</module>
         <module>reporting-service</module>
+        <module>assessment-service</module>
         <module>e2e-tests</module>
     </modules>
 

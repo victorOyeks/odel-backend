@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.odel</groupId>
+        <artifactId>odel-backend</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>assessment-service</artifactId>
+    <description>Assessments: question banks, quizzes with a server-side timer and autosave, assignments with uploads, extensions and late rules, the originality (similarity) check, online marking with rubrics, release of marks, coursework weights, the gradebook and the CA sent to the score sheet.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.odel</groupId>
+            <artifactId>common</artifactId>
+        </dependency>
+        <!-- Reads the text of uploaded PDFs for the originality check (OpenPDF's text extractor). -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>2.0.2</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>assessment-service</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

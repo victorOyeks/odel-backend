@@ -45,7 +45,10 @@ are null are left out of responses (shown below as `|null`).
 - **Exam score source**: exam-service's final result (`GET /internal/exam/results?courseId=&semesterId=`, read again each time a `DRAFT`
   or `RETURNED` sheet is opened). The lecturer may type an exam score only where exam-service has none (a make-up marked elsewhere); the
   row then shows `examSource:"TYPED"`.
-- **CA source** (per sheet, until B8): `TYPED` (on the sheet), `UPLOADED` (a CSV), `COURSEWORK` (B8's gradebook through the internal hook).
+- **CA source** (per sheet): `TYPED` (on the sheet), `UPLOADED` (a CSV), `COURSEWORK` (B8's gradebook through the internal hook), shown as
+  `caSourceLabel` "Typed" | "Uploaded" | "From assessments". While the source is `COURSEWORK`, typing coursework on a row or confirming a
+  coursework file is refused (`409 ca_from_assessments` "Coursework on CSC 201 comes from Assessments. To type or upload it here instead,
+  change the coursework source to Typed first."); `PUT …/ca-source` `{"source":"TYPED"}` lifts it. Courses without assessments keep B6 behaviour.
 - **Chain**: the university's ordered approval steps, each one of `HOD`, `FACULTY_BOARD`, `DIRECTOR`, `SENATE` (default all four in that
   order; `SENATE`, when present, last). Each approval moves the sheet to the next step and locks the one before.
 - **Return**: any step may return a sheet with a comment. **A return always goes to the lecturer** (status `RETURNED`, editable again);
@@ -103,7 +106,7 @@ Sheets are made the first time a course with registered students is listed (one 
 ### `GET /results/sheets/{id}` (RS-02, RS-02b, RS-05, RS-06)
 ```json
 {"id","course":{…},"semester":{…},"lecturer":{…},"department":{"id","name"},"faculty":{"id","name"},
- "status":"DRAFT","statusLabel","step":null|{"index":0,"kind":"HOD","label":"With the HOD"},"caSource":"TYPED|UPLOADED|COURSEWORK",
+ "status":"DRAFT","statusLabel","step":null|{"index":0,"kind":"HOD","label":"With the HOD"},"caSource":"TYPED|UPLOADED|COURSEWORK","caSourceLabel":"Typed|Uploaded|From assessments",
  "weights":{"ca":30,"exam":70,"label":"coursework out of 30 + exam out of 70"},
  "rows":[{"studentId","matricNumber","fullName","centre":"Akure Study Centre","programme":"BSC-CSC-ODL",
           "ca":24,"caMax":30,"exam":48,"examMax":70,"examSource":"EXAM|TYPED|NONE","examStatus":"SCORED|ABSENT|INCOMPLETE|AWAITING_THEORY|MARKING|NONE",
