@@ -50,7 +50,7 @@ public class ControlService {
         Instant computedAt = store.university().map(StoreRepository.Stored::computedAt).orElse(null);
         RunView last = store.lastRun().map(r -> new RunView(r.trigger(), r.startedAt(), r.finishedAt(), r.durationMs(), r.status(), r.message())).orElse(null);
         Instant available = availableAt();
-        boolean canRefresh = cu.activeRole() == com.odel.common.security.Role.ODEL_ADMIN && (available == null || !available.isAfter(now));
+        boolean canRefresh = (cu.activeRole() == com.odel.common.security.Role.ODEL_ADMIN || cu.activeRole() == com.odel.common.security.Role.ODEL_DIRECTOR) && (available == null || !available.isAfter(now));
         Instant next = last == null || last.startedAt() == null ? null : last.startedAt().plus(props.refreshEvery());
         return new Status(computedAt, Labels.when(computedAt, now), refresh.isRunning(TenantContext.require()) || store.running(now), last, next, "02:00",
                 canRefresh, available != null && available.isAfter(now) ? available : null);
@@ -67,7 +67,7 @@ public class ControlService {
     }
 
     public Started refreshNow(CurrentUser cu) {
-        access.requireAdminWrite(cu);
+        access.requireRefresh(cu);
         Instant now = clock.instant();
         UUID tenant = TenantContext.require();
         if (refresh.isRunning(tenant) || store.running(now)) {

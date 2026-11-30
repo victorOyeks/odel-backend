@@ -70,7 +70,7 @@ running, tutorial check-ins count as none).
 | Role (active) | Sees | Writes |
 |---|---|---|
 | `CENTRE_COORDINATOR` | her centres only (academic-service staffing for the current session): coordinator dashboard, students list, reports `STUDENTS`, `ATTENDANCE`, `FEES` and `ENGAGEMENT` for her centres | none |
-| `ODEL_DIRECTOR` | everything | none (messages are centre-service's, DR-05) |
+| `ODEL_DIRECTOR` | everything | refresh now (messages are centre-service's, DR-05) |
 | `ODEL_ADMIN` | everything | refresh now, settings |
 | `MANAGEMENT` | everything, read-only | none: any write `403 read_only` "You can view this but not change it." |
 | anyone else | — | `403 forbidden` |
@@ -233,9 +233,9 @@ Errors: unknown `type` → `404`; a `groupBy` the type does not have → `400 in
 
 ### `GET /reporting/status` → `{"computedAt"|null,"computedAtLabel","running":false,"lastRun":{"trigger":"SCHEDULE|NIGHTLY|MANUAL|SETTINGS|DEV","startedAt","finishedAt",
 "durationMs","status":"DONE|FAILED","message"|null},"nextRunAt","nightlyAt":"02:00","canRefresh":true,"refreshAvailableAt"|null}` (all four roles).
-### `POST /reporting/refresh` (`ODEL_ADMIN`) → `202 {"status":"STARTED"}` and the refresh runs in the background. At most once every **5
-minutes** per university: `429 too_soon` "The numbers were refreshed at 10:02 am. You can refresh again from 10:07 am." Already
-running → `409 running` "A refresh is running. The numbers update in a minute." Management → `403 read_only`; director → `403 forbidden`.
+### `POST /reporting/refresh` (`ODEL_ADMIN`, `ODEL_DIRECTOR`) → `202 {"status":"STARTED"}` and the refresh runs in the background. At most once every **5
+minutes** per university, shared by the admin and the director: `429 too_soon` "The numbers were refreshed at 10:02 am. You can refresh again from 10:07 am." Already
+running → `409 running` "A refresh is running. The numbers update in a minute." Management → `403 read_only`; anyone else → `403 forbidden`.
 Audited `REPORTING_REFRESHED`.
 ### `GET /reporting/settings` → `{"inactiveDays":14,"weeklyActiveTarget":65}`; `PUT /reporting/settings` (`ODEL_ADMIN`) same body;
 `inactiveDays` 7 … 60, `weeklyActiveTarget` 10 … 100 → `400 invalid` with `fields`. Audited `REPORTING_SETTINGS_CHANGED`. The new days
@@ -304,7 +304,7 @@ apply at once: saving starts a refresh in the background that decides inactivity
 | DR-08 / MG-04 Programmes | `GET /reporting/programmes` |
 | MG-01 Overview | `GET /reporting/management/overview`; Download overview → `GET /reporting/management/overview.pdf` |
 | MG-05 Results | `GET /reporting/results` |
-| "Updated 6:00 am" / Refresh now (admin) | `GET /reporting/status`, `POST /reporting/refresh` |
+| "Updated 6:00 am" / Refresh now (admin, director) | `GET /reporting/status`, `POST /reporting/refresh` |
 | Inactivity days (admin settings) | `GET/PUT /reporting/settings` |
 
 ## Not here yet (gaps, for the next phase or another service)

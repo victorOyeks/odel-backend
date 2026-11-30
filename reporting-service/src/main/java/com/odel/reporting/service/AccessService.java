@@ -76,7 +76,15 @@ public class AccessService {
         return new ApiException(HttpStatus.FORBIDDEN, "read_only", "You can view this but not change it.");
     }
 
-    /** Writes (refresh now, settings): the ODeL admin only; management is told it is read-only. */
+    /** Refresh now: the ODeL admin and the ODeL director (one 5-minute limit per university); management is told it is read-only. */
+    public void requireRefresh(CurrentUser cu) {
+        Role r = cu.activeRole();
+        if (r == Role.ODEL_ADMIN || r == Role.ODEL_DIRECTOR) return;
+        if (r == Role.MANAGEMENT) throw readOnly();
+        throw ApiException.forbidden();
+    }
+
+    /** Settings: the ODeL admin only; management is told it is read-only. */
     public void requireAdminWrite(CurrentUser cu) {
         Role r = cu.activeRole();
         if (r == Role.ODEL_ADMIN) return;

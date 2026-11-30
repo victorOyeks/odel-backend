@@ -79,6 +79,16 @@ class AccessServiceTest {
     }
 
     @Test
+    void theAdminAndTheDirectorRefreshNowManagementIsReadOnly() {
+        assertThat(code(() -> access.requireRefresh(user(UUID.randomUUID(), Role.ODEL_ADMIN)))).isEqualTo("ok");
+        assertThat(code(() -> access.requireRefresh(user(UUID.randomUUID(), Role.ODEL_DIRECTOR)))).isEqualTo("ok");
+        assertThat(code(() -> access.requireRefresh(user(UUID.randomUUID(), Role.MANAGEMENT)))).isEqualTo("403 read_only");
+        for (Role r : List.of(Role.CENTRE_COORDINATOR, Role.LECTURER, Role.HOD, Role.STUDENT)) {
+            assertThat(code(() -> access.requireRefresh(user(UUID.randomUUID(), r)))).isEqualTo("403 forbidden");
+        }
+    }
+
+    @Test
     void onlyTheOdelAdminWritesAndManagementIsToldItIsReadOnly() {
         assertThat(code(() -> access.requireAdminWrite(user(UUID.randomUUID(), Role.ODEL_ADMIN)))).isEqualTo("ok");
         assertThat(code(() -> access.requireAdminWrite(user(UUID.randomUUID(), Role.MANAGEMENT)))).isEqualTo("403 read_only");

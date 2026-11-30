@@ -416,8 +416,9 @@ class DashboardsJourneyTest {
         assertThat(dr08.at("/items/0/name").asText()).isEqualTo("B.Sc. Computer Science");
         assertThat(dr08.at("/items/0/students").asInt()).isEqualTo(3);
         assertThat(dr08.at("/items/0/faculty/name").asText()).isEqualTo("Faculty of Science");
-        // The director cannot refresh or change settings (the ODeL admin's job).
-        assertThat(error(afolabiB.post("/api/v1/reporting/refresh", Map.of()), 403)).isEqualTo("forbidden");
+        // Settings are the ODeL admin's; the director may refresh now (test 6).
+        assertThat(error(put(afolabiB, "/api/v1/reporting/settings", Map.of("inactiveDays", 21)), 403)).isEqualTo("forbidden");
+        assertThat(error(adeB.post("/api/v1/reporting/refresh", Map.of()), 403)).isEqualTo("forbidden");
     }
 
     // ------------------------------------------------------------------ 6. MG-01, reports, read-only
@@ -459,11 +460,11 @@ class DashboardsJourneyTest {
 
     @Test
     @Order(6)
-    void theOdelAdminRefreshesNowOnceAndSetsInactivity() throws Exception {
-        JsonNode st = ok(ngoziB.get("/api/v1/reporting/status"), 200);
+    void theDirectorRefreshesNowOnceTheLimitIsSharedAndTheAdminSetsInactivity() throws Exception {
+        JsonNode st = ok(afolabiB.get("/api/v1/reporting/status"), 200);
         assertThat(st.get("canRefresh").asBoolean()).isTrue();
         assertThat(st.at("/lastRun/status").asText()).isEqualTo("DONE");
-        assertThat(ok(ngoziB.post("/api/v1/reporting/refresh", Map.of()), 202).get("status").asText()).isEqualTo("STARTED");
+        assertThat(ok(afolabiB.post("/api/v1/reporting/refresh", Map.of()), 202).get("status").asText()).isEqualTo("STARTED");
         Thread.sleep(300);
         Browser.Res again = ngoziB.post("/api/v1/reporting/refresh", Map.of());
         assertThat(again.status()).as(again.body()).isIn(409, 429);
@@ -473,6 +474,8 @@ class DashboardsJourneyTest {
         assertThat(error(tooSoon, 429)).isEqualTo("too_soon");
         assertThat(tooSoon.json().get("message").asText()).startsWith("The numbers were refreshed at ").contains("You can refresh again from ");
         assertThat(ok(ngoziB.get("/api/v1/reporting/status"), 200).get("canRefresh").asBoolean()).isFalse();
+        assertThat(error(afolabiB.post("/api/v1/reporting/refresh", Map.of()), 429)).isEqualTo("too_soon");
+        assertThat(error(adebayoB.post("/api/v1/reporting/refresh", Map.of()), 403)).isEqualTo("read_only");
 
         assertThat(ok(put(ngoziB, "/api/v1/reporting/settings", Map.of("inactiveDays", 3)), 400).at("/fields/inactiveDays").asText()).isEqualTo("Choose between 7 and 60 days.");
         JsonNode set = ok(put(ngoziB, "/api/v1/reporting/settings", Map.of("inactiveDays", 21, "weeklyActiveTarget", 70)), 200);
