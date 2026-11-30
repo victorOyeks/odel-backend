@@ -10,17 +10,23 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Calls another service's /internal/** endpoints with the shared key, passing the current university along.
- * A 4xx from the other service comes back as the same ApiException; an unreachable service is a 503.
+ * A 4xx from the other service comes back as the same ApiException; an unreachable or restarting service (no answer, 502, 503,
+ * 504) is a 503; a crash in the other service (500 and the rest) is a 502 "upstream_error", logged with its body so it is not
+ * mistaken for a restart.
  */
 @Component
 public class InternalClient {
+    private static final Logger log = LoggerFactory.getLogger(InternalClient.class);
     private final RestClient http = RestClient.create();
     private final OdelProperties props;
 
@@ -94,6 +100,15 @@ public class InternalClient {
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().value() == 404) throw ApiException.notFound();
             throw new ApiException(HttpStatus.valueOf(e.getStatusCode().value()), "upstream", e.getResponseBodyAsString());
+        } catch (HttpServerErrorException e) {
+            int code = e.getStatusCode().value();
+            if (code != 502 && code != 503 && code != 504) {
+                String body = e.getResponseBodyAsString();
+                log.warn("Internal call failed with {}: {}", code, body.length() > 500 ? body.substring(0, 500) + "…" : body);
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "upstream_error",
+                        "Something went wrong on our side. Try again in a minute; if it keeps happening, tell the ODeL office.");
+            }
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", "Part of the platform is restarting. Try again in a minute.");
         } catch (RestClientException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", "Part of the platform is restarting. Try again in a minute.");
         }
