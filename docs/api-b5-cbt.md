@@ -21,7 +21,7 @@ Ids from another university → `404`.
 
 | Service | Port | Schema | Gateway prefixes |
 |---|---|---|---|
-| `cbt-service` (new) | 9311 | `cbt` | `/api/v1/cbt/**`, `/api/v1/dev/cbt/**` (dev profile only), `/api-docs/cbt`; changelog `003-hall-computers.sql` (hall computers and setup codes) |
+| `cbt-service` (new) | 9311 | `cbt` | `/api/v1/cbt/**`, `/api/v1/dev/cbt/**` (dev profile only), `/api-docs/cbt`; changelogs `003-hall-computers.sql` (hall computers and setup codes), `004-removed-computer-changes.sql` (changes from a removed computer) |
 | `academic-service` | 9304 | `academic` | centre `runsCbt` switch (changelog `002-centre-runs-cbt.sql`), new internal `GET /internal/academic/cbt/centres` |
 | `identity-service` | 9301 | `identity` | new role `INVIGILATOR` (scope `CENTRE`), givable on People & roles and invitations |
 | `notification-service` | 9303 | `notification` | changelog `013-cbt-templates.sql` |
@@ -217,8 +217,48 @@ cut an exam short. The console shows "Runs out Sat 30 Dec" and flags computers t
 
 **Removing.** The invigilator can remove a computer on the console: its secret stops at once (sign-in, paper and sync refuse it). A
 candidate writing on it is stopped like a move: her token stops (`401 computer_removed` on her next sync), her clock pauses until she signs
-in on another set-up computer, and an incident is logged. Answers not yet sent from the removed computer are **not** accepted (the point
-of removing a computer is that it may be misused); what reached the server comes back at her next sign-in.
+in on another set-up computer, and an incident is logged. What reached the server comes back at her next sign-in.
+
+**Changes the removed computer had not sent yet (owner decision of 30 Nov 2026).** Removal is usually a fault (a frozen computer, a
+candidate moved to another seat), so refusing everything still waiting there loses real work. Changes made on the removed computer
+**before the removal time are kept**; anything typed there **after it is refused** (`changes_after_removal`, counted). Only that
+computer, for the attempt it was stopped on, in that attempt's own room: it sends them through `POST /cbt/hall/sync` with the token
+and the secret it already holds, and the answer is still `401 computer_removed` (so the hall stops there), now carrying what became of
+the batch (below). A secret the server does not know (`403 computer_not_set_up`) and a computer of another room
+(`403 computer_other_room`) keep their refusals; another set-up computer holding that token gets a bare `401 computer_removed` and
+nothing is taken. Run-out (`computer_expired`) is never checked on the sync.
+- **Before or after the removal** is the event's `at` (the browser's server-adjusted time, as for every event). It is not trusted
+  blindly: no `at`, or an `at` after the removal time (every future time is after it), is refused as `changes_after_removal`; an `at`
+  before the exam started is counted at the start. The counted time (`at` clamped to the start and the removal) is what is handed over
+  as `answeredAt`. A browser clock a few seconds slow could let a change typed in the seconds after the removal through; the hall stops
+  answering as soon as it hears it was removed (its next sync, at most 10 s).
+- **Which change is later** when she answered the same question on her new computer: decided by the server's own facts, not by the
+  order the server receives them (the removed computer's changes arrive late by design) and not by client clocks (a frozen
+  computer's clock is the least trustworthy in the room). At the removal the server keeps the attempt's highest stored seq
+  (`seqAtRemoval`). The removed computer's token stopped then, so every change stored through the normal sync after it came from
+  another computer, which numbered its changes above `seqAtRemoval` (sign-in's `nextSeq`). So: a stored answer with a seq above
+  `seqAtRemoval` was made on the new computer after the removal and **wins**; a stored answer at or below it was made before the
+  removal, and the removed computer's own seq order decides (its numbering continued above every earlier computer's); between two
+  removed computers, the one removed later wins. A kept change that loses is still logged (`LATER_ANSWER`) and acknowledged.
+- **Seqs.** The removed computer's seqs may be the same numbers her new computer has used since: its changes are therefore logged on
+  their own, once per `(attempt, computer, seq)` (a replay is answered exactly as the first time and never counted twice), and never
+  enter the attempt's seq run (`ackedThrough`, `missing` and the final batch are the new computer's alone). A seq that reached the
+  server through the normal sync before the removal (only the reply was lost) is acknowledged as a replay. A kept answer is stored
+  with the seq `seqAtRemoval`, so any change she makes on her new computer afterwards (always numbered above it) replaces it.
+  Flags follow the same rules (they never count towards marking).
+- The other sync refusals apply as usual (`not_on_paper`, `answer_too_long`, `not_started`, `after_time`, `bad_question`, `bad_seq`);
+  once her exam is handed in (`SUBMITTED`) every new change is refused as `submitted`. Kept answers update `answered` (questions, not
+  changes).
+
+`401 computer_removed` from a removed computer's sync:
+```json
+{"error":"computer_removed","message":"The invigilator removed this computer from the room. Ask the invigilator which computer to use and sign in there: your saved answers carry on.",
+ "room":{"centre","room"},"removedAt":"…","removedLabel":"9:42 am","acked":[21,22],"rejected":[{"seq":23,"reason":"changes_after_removal"}],
+ "kept":2,"afterRemoval":1,"submitted":false,"serverTime":"…"}
+```
+`acked` and `rejected` work as in a normal sync: the browser deletes both from its outbox and sends the rest (at most 200 a batch)
+until nothing is left; `kept` and `afterRemoval` count this batch's new changes. A removal recorded before this change (no
+`computer_removals` row) gives the bare `401 computer_removed` as before.
 
 **Offline.** A computer set up earlier keeps working with no internet: the secret is in the browser, and the hall's offline rules below
 are unchanged (sign-in again on this computer offline, answers kept in the outbox and sent when back with the header).
@@ -335,9 +375,12 @@ with `"flag":null`) is an answer change. Rules:
 - After time is up the browser submits by itself (online or offline, E-28); offline it keeps the final batch and posts it when back.
 → `{"acked":[17,18,19],"ackedThrough":19,"missing":[],"serverTime","clock":Clock,"state":"WRITING","submitted":false,
 "receiptCode","message":null}`. A revoked token (moved, signed in elsewhere) → `401 token_revoked` "You signed in on another computer.
-Continue there, or sign in again here." Her computer removed on the console → `401 computer_removed` (with the message above). A
+Continue there, or sign in again here." Her computer removed on the console → `401 computer_removed` (with the message above; from that
+computer the batch is still taken: changes made before the removal kept, later ones refused, see "Changes the removed computer had not
+sent yet" above). A
 computer that is not set up for her room → `403 computer_…`. Unknown token → `401 signed_out`. An event the server refuses is listed in `rejected:[{"seq","reason"}]` and the rest are stored:
-`not_on_paper`, `answer_too_long` (over 20,000 characters: the browser should stop the typing first), `not_started` (before the
+`not_on_paper`, `answer_too_long` (over 20,000 characters: the browser should stop the typing first), `changes_after_removal` (only
+from a removed computer: made after its removal), `not_started` (before the
 invigilator starts), `after_time` (time-stamped after her end + 60 s), `submitted` (after the final seq), `bad_question`, `bad_seq`. A
 refused seq still counts as received (it is kept with its reason), so the run 1…n is never held up by it; the browser drops refused
 events from its outbox like acknowledged ones.
@@ -383,7 +426,8 @@ A seat is `OFFLINE` when a writing candidate has not been heard from for 60 s.
   The exam officer and other read-only staff → `403 read_only`.
 - `POST /cbt/console/sittings/{id}/computers/{computerId}/remove` `{"reason":"Screen flickering"}` (reason optional; `CONSOLE`) → the list
   with `message` "Computer A-15 removed. It can no longer be used for exams in this room." or "Computer A-15 removed. Tunde Ajayi was writing
-  there: the clock is paused until Tunde signs in on another set-up computer. Answers not yet sent from it are not accepted." A
+  there: the clock is paused until Tunde signs in on another set-up computer. Changes saved on it before now are still accepted when it
+  sends them; anything typed on it after now is refused." A
   computer of another room → `404 not_found` "That computer is not set up for this room. Refresh the list."; removing twice → the list,
   "… was already removed."
 
@@ -402,8 +446,16 @@ room's sitting of the same slot is fine).
 become `ABSENT`; offline ones `AWAITING_SYNC`. A room whose time is over (+10 min) ends by itself.
 ### `GET /cbt/console/sittings/{id}/report` (CO-06, CO-06b) → `{"sitting","expected","sat","submitted","absent":[{"candidate","reason"}],
 "awaitingSync":[{"seat","fullName","lastSeenLabel"}],"answersOnServer":1419,"incidents":[…],"extraTime":[…],"moves":[…],
-"synced":true,"message":"Every answer is on the server."|"86 answers are waiting from 2 seats. They arrive when those computers are back online."}`
+"synced":true,"message":"Every answer is on the server."|"86 answers are waiting from 2 seats. They arrive when those computers are back online.",
+"removedComputers":{"arrived":12,"kept":9,"laterAnswer":2,"afterRemoval":3,"otherRefused":0,
+ "message":"12 changes were sent from a removed computer after it was removed: 9 accepted (made before the removal), 2 of them already changed again later (on the new computer), so the later answer stands; 3 refused because they were made after the removal."}}`
+`removedComputers` (owner decision of 30 Nov 2026) counts changes, each once: `arrived` every change a removed computer sent after its
+removal, `kept` those accepted (made before it; `laterAnswer` of them lost to a later answer), `afterRemoval` those refused as made
+after it, `otherRefused` any other refusal (for example after the exam was handed in). With none: `"No changes came from a removed
+computer."` `answersOnServer` and `answered` stay questions answered, not changes.
 ### `GET /cbt/console/sittings/{id}/report.pdf` · `report.csv` (`seat,matric_number,name,state,answered,signed_in,submitted,receipt,extra_minutes,notes`).
+The PDF's summary has a "Removed computers" line (the sentence above); a candidate's `notes` add, when her removed computer sent
+anything, "From a removed computer: 5 changes accepted (1 replaced by a later answer), 1 refused (made after removal)".
 ### `PUT /cbt/candidates/{id}/absence` `{"reason":"NO_SHOW|SICK_EVIDENCE_SEEN|TURNED_AWAY|OTHER","note"}` (CO-06 Absent card) → Candidate.
 ### `GET /cbt/exam-day?date=&slotStartsAt=` (XO-10, exam officer/admin/director) → `{"tiles":{"centresRunning":"21 of 22","writing","offline","incidents"},
 "items":[{"sittingId","centre","room","expected","signedIn","writing","offline","submitted","lastSyncLabel","incidents","status":"NOT_STARTED|RUNNING|PAUSED|ENDED|NOT_SYNCED"}]}`.

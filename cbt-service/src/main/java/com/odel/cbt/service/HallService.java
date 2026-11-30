@@ -57,11 +57,14 @@ public class HallService {
     private final CbtClock clock;
     private final CbtProperties props;
     private final HallComputers computers;
+    private final ComputerRemovalRepository removals;
 
     public HallService(HallComputers computers, RoomSetupRepository setups, SittingRepository sittings, SlotRepository slots, CandidateRepository candidates,
                        AttemptRepository attempts, Slips slips, FeeCheck fees, ExamClient exams, Submitter submitter, AuditService audit,
-                       StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx, ObjectMapper json, CbtClock clock, CbtProperties props) {
+                       StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx, ObjectMapper json, CbtClock clock, CbtProperties props,
+                       ComputerRemovalRepository removals) {
         this.computers = computers;
+        this.removals = removals;
         this.setups = setups;
         this.sittings = sittings;
         this.slots = slots;
@@ -332,6 +335,13 @@ public class HallService {
         redis.opsForValue().set("cbt:revoked:" + hash, attemptId.toString(), Duration.ofDays(2));
     }
 
+    static final String REMOVED_MESSAGE = "The invigilator removed this computer from the room. Ask the invigilator which computer to use and sign in there: your saved answers carry on.";
+
+    /** 401 computer_removed; {@code extra}: what became of the changes the removed computer sent with it (owner decision of 30 Nov 2026). */
+    static ApiException computerRemoved(Map<String, Object> extra) {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "computer_removed", REMOVED_MESSAGE, null, extra);
+    }
+
     /** The attempt for a token, or 401 (revoked: signed in elsewhere or moved; unknown: signed out). */
     Attempt byToken(String token, boolean lock) {
         if (token == null || token.isBlank()) throw new ApiException(HttpStatus.UNAUTHORIZED, "signed_out", "Sign in with your matric number and slip code.");
@@ -339,8 +349,7 @@ public class HallService {
         Optional<Attempt> a = lock ? attempts.lockByToken(hash) : attempts.byToken(hash);
         if (a.isPresent()) return a.get();
         String revoked = redis.opsForValue().get("cbt:revoked:" + hash);
-        if (revoked != null && revoked.startsWith("removed:")) throw new ApiException(HttpStatus.UNAUTHORIZED, "computer_removed",
-                "The invigilator removed this computer from the room. Ask the invigilator which computer to use and sign in there: your saved answers carry on.");
+        if (revoked != null && revoked.startsWith("removed:")) throw computerRemoved(null);
         if (revoked != null) throw new ApiException(HttpStatus.UNAUTHORIZED, "token_revoked",
                 "You signed in on another computer, or the invigilator moved you. Continue there, or sign in again here.");
         throw new ApiException(HttpStatus.UNAUTHORIZED, "signed_out", "Sign in with your matric number and slip code.");
@@ -483,13 +492,37 @@ public class HallService {
 
     // ------------------------------------------------------------------ the answer sync
 
+    /** A sync's result: the normal answer, or (from a computer removed during the exam) what became of its changes, sent with 401. */
+    record Synced(SyncOut out, Map<String, Object> removed) {}
+
     public SyncOut sync(String token, String computerSecret, SyncIn in) {
         Instant now = clock.now();
-        return tx.execute(t -> syncTx(token, computerSecret, in == null ? new SyncIn(List.of(), null, false, null, null) : in, now));
+        SyncIn body = in == null ? new SyncIn(List.of(), null, false, null, null) : in;
+        Synced r = tx.execute(t -> {
+            String hash = token == null || token.isBlank() ? null : Tokens.sha256(token.trim());
+            Optional<Attempt> live = hash == null ? Optional.empty() : attempts.lockByToken(hash);
+            if (live.isEmpty() && hash != null && removals != null) {
+                Optional<ComputerRemoval> rm = removals.byToken(hash);
+                if (rm.isPresent()) return new Synced(null, removedSyncTx(rm.get(), computerSecret, body, now));
+            }
+            return new Synced(syncTx(live.orElseGet(() -> byToken(token, true)), computerSecret, body, now), null);
+        });
+        // the removed computer's changes are stored (committed above); it still hears that it was removed, so it stops there
+        if (r.removed() != null) throw computerRemoved(r.removed());
+        return r.out();
     }
 
-    SyncOut syncTx(String token, String computerSecret, SyncIn in, Instant now) {
-        Attempt a = byToken(token, true);
+    /** The latest an event may be time-stamped: her end (+60 s), or null before the start. */
+    Instant hardEnd(Attempt a, Sitting st, Candidate c, Instant now) {
+        if (a.getStatus() == Attempt.Status.AWAITING_SYNC && a.getEndedAt() != null) return a.getEndedAt().plusSeconds(LATE_EVENT_SECONDS);
+        if (st.started()) {
+            Instant ends = clock(st, c, a, now).endsAt();
+            if (ends != null) return ends.plusSeconds(LATE_EVENT_SECONDS);
+        }
+        return null;
+    }
+
+    SyncOut syncTx(Attempt a, String computerSecret, SyncIn in, Instant now) {
         Candidate c = candidates.findInTenant(a.getCandidateId()).orElseThrow();
         Sitting st = sittings.findInTenant(a.getSittingId()).orElseThrow();
         // the answers come only from a set-up computer of her room (a run-out set-up does not stop an exam already being written)
@@ -508,12 +541,7 @@ public class HallService {
         List<Rejected> rejected = new ArrayList<>();
         List<SyncEvent> events = in.events() == null ? List.of() : in.events();
         Set<String> onPaper = a.getQuestionIds() == null ? null : new HashSet<>(Arrays.asList(a.getQuestionIds().split("\n")));
-        Instant hardEnd = null;
-        if (a.getStatus() == Attempt.Status.AWAITING_SYNC && a.getEndedAt() != null) hardEnd = a.getEndedAt().plusSeconds(LATE_EVENT_SECONDS);
-        else if (st.started()) {
-            Instant ends = clock(st, c, a, now).endsAt();
-            if (ends != null) hardEnd = ends.plusSeconds(LATE_EVENT_SECONDS);
-        }
+        Instant hardEnd = hardEnd(a, st, c, now);
         // what may be stored; refusals that use up a seq (so the run 1..n stays unbroken) are kept with their reason
         List<SyncEvent> fresh = new ArrayList<>();
         List<Rejected> consumed = new ArrayList<>();
@@ -617,6 +645,154 @@ public class HallService {
         return new SyncOut(acked, a.getAckedThrough(), missing, rejected, now, k, state, a.submitted(), a.getReceiptCode(), message);
     }
 
+    // ------------------------------------------------------------------ a computer removed during the exam (owner decision of 30 Nov 2026)
+
+    /**
+     * The removed computer sends what it saved (with the token it held at the removal and its own secret): changes made before the
+     * removal are kept, later ones are refused ({@code changes_after_removal}); see {@link RemovedComputerRules} for which change is later.
+     * Only that computer, in her own room, for her own attempt: a secret the server does not know or one of another room keeps its 403.
+     * Every change is logged once per (attempt, computer, seq), so a replay is answered the same way and never counted twice. Returns
+     * what the 401 {@code computer_removed} carries back to the computer.
+     */
+    Map<String, Object> removedSyncTx(ComputerRemoval rm, String computerSecret, SyncIn in, Instant now) {
+        Attempt a = attempts.lock(rm.getAttemptId()).orElseThrow(() -> computerRemoved(null));
+        Candidate c = candidates.findInTenant(a.getCandidateId()).orElseThrow();
+        Sitting st = sittings.findInTenant(a.getSittingId()).orElseThrow();
+        if (computers.requireRemoved(computerSecret, st.getRoomId(), rm.getComputerId()) == null) throw computerRemoved(null);
+        UUID tenant = TenantContext.require();
+        RemovedComputerRules.Removal removal = new RemovedComputerRules.Removal(rm.getComputerId(), rm.getRemovedAt(), rm.getSeqAtRemoval());
+        List<SyncEvent> events = in.events() == null ? List.of() : in.events();
+        List<Integer> seqs = events.stream().filter(e -> e != null && e.seq() != null && e.seq() > 0).map(SyncEvent::seq).distinct().toList();
+
+        RemovedComputerRules.Merge m;
+        if (seqs.isEmpty()) m = RemovedComputerRules.merge(events, Map.of(), Set.of(), Map.of(), Map.of(), removal,
+                new RemovedComputerRules.Window(null, st.started(), st.getStartedAt(), null, a.submitted()));
+        else {
+            Set<String> onPaper = a.getQuestionIds() == null ? null : new HashSet<>(Arrays.asList(a.getQuestionIds().split("\n")));
+            RemovedComputerRules.Window w = new RemovedComputerRules.Window(onPaper, st.started(), st.getStartedAt(), hardEnd(a, st, c, now), a.submitted());
+            Integer[] seqArr = seqs.toArray(Integer[]::new);
+            Map<Integer, String> logged = new HashMap<>();
+            jdbc.query(con -> {
+                PreparedStatement ps = con.prepareStatement("select seq, outcome from removed_computer_changes where attempt_id = ? and computer_id = ? and seq = any(?)");
+                ps.setObject(1, a.getId());
+                ps.setObject(2, rm.getComputerId());
+                ps.setArray(3, con.createArrayOf("int4", seqArr));
+                return ps;
+            }, rs -> {
+                logged.put(rs.getInt(1), rs.getString(2));
+            });
+            // reached the server through the normal sync before the removal (only the reply was lost): a replay
+            Set<Integer> mainStored = new HashSet<>(jdbc.query(con -> {
+                PreparedStatement ps = con.prepareStatement("select seq from answer_events where attempt_id = ? and seq = any(?) and received_at <= ?");
+                ps.setObject(1, a.getId());
+                ps.setArray(2, con.createArrayOf("int4", seqArr));
+                ps.setTimestamp(3, Timestamp.from(rm.getRemovedAt()));
+                return ps;
+            }, (rs, n) -> rs.getInt(1)));
+            Map<UUID, Instant> removedAt = new HashMap<>();
+            for (ComputerRemoval x : removals.forAttempt(a.getId())) removedAt.merge(x.getComputerId(), x.getRemovedAt(), (p, q) -> p.isAfter(q) ? p : q);
+            String[] qs = events.stream().filter(e -> e != null && e.questionId() != null).map(SyncEvent::questionId).distinct().toArray(String[]::new);
+            m = RemovedComputerRules.merge(events, logged, mainStored, stored("answers", a.getId(), qs, removedAt), stored("flags", a.getId(), qs, removedAt), removal, w);
+        }
+        if (!m.logged().isEmpty()) insertRemovedChanges(a.getId(), rm.getComputerId(), tenant, m.logged(), now);
+        if (!m.answers().isEmpty()) {
+            applyRemoved("answers", a.getId(), tenant, removal, m.answers().values(), now);
+            a.setAnswered(count(a.getId()));
+        }
+        if (!m.flags().isEmpty()) applyRemoved("flags", a.getId(), tenant, removal, m.flags().values(), now);
+        if (!m.logged().isEmpty()) a.setUpdatedAt(now);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("room", computers.roomNames(st.getRoomId()));
+        out.put("removedAt", rm.getRemovedAt());
+        out.put("removedLabel", Labels.time(rm.getRemovedAt()));
+        out.put("acked", m.acked());
+        out.put("rejected", m.rejected());
+        out.put("kept", (int) (m.count(RemovedComputerRules.KEPT) + m.count(RemovedComputerRules.LATER_ANSWER)));
+        out.put("afterRemoval", (int) m.count(RemovedComputerRules.AFTER_REMOVAL));
+        out.put("submitted", a.submitted());
+        out.put("serverTime", now);
+        return out;
+    }
+
+    /** What is stored now per question, in {@code answers} or {@code flags}, for the removed-computer rules. */
+    Map<String, RemovedComputerRules.Stored> stored(String table, UUID attemptId, String[] questionIds, Map<UUID, Instant> removedAt) {
+        Map<String, RemovedComputerRules.Stored> out = new HashMap<>();
+        if (questionIds.length == 0) return out;
+        jdbc.query(con -> {
+            PreparedStatement ps = con.prepareStatement("select question_id, seq, removed_computer_id, removed_seq from " + ("flags".equals(table) ? "flags" : "answers")
+                    + " where attempt_id = ? and question_id = any(?)");
+            ps.setObject(1, attemptId);
+            ps.setArray(2, con.createArrayOf("text", questionIds));
+            return ps;
+        }, rs -> {
+            UUID from = rs.getObject(3, UUID.class);
+            int rseq = rs.getInt(4);
+            Integer removedSeq = rs.wasNull() ? null : rseq;
+            out.put(rs.getString(1), new RemovedComputerRules.Stored(rs.getInt(2), from, removedSeq, from == null ? null : removedAt.get(from)));
+        });
+        return out;
+    }
+
+    void insertRemovedChanges(UUID attemptId, UUID computerId, UUID tenant, List<RemovedComputerRules.Logged> es, Instant now) {
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement("""
+                    insert into removed_computer_changes (attempt_id, computer_id, seq, tenant_id, question_id, answer, flag, client_at, counted_at, received_at, outcome)
+                    select ?, ?, x.seq, ?, x.q, x.a, x.f, x.at, x.ct, ?, x.o
+                    from unnest(?::int4[], ?::text[], ?::text[], ?::bool[], ?::timestamptz[], ?::timestamptz[], ?::text[]) as x(seq, q, a, f, at, ct, o)
+                    on conflict (attempt_id, computer_id, seq) do nothing""");
+            ps.setObject(1, attemptId);
+            ps.setObject(2, computerId);
+            ps.setObject(3, tenant);
+            ps.setTimestamp(4, Timestamp.from(now));
+            ps.setArray(5, con.createArrayOf("int4", es.stream().map(x -> x.event().seq()).toArray()));
+            ps.setArray(6, con.createArrayOf("text", es.stream().map(x -> {
+                String q = x.event().questionId();
+                return q == null ? "" : q.length() > 100 ? q.substring(0, 100) : q;
+            }).toArray()));
+            ps.setArray(7, con.createArrayOf("text", es.stream().map(x -> x.countedAt() == null || x.event().flagEvent() || x.event().answer() == null
+                    || x.event().answer().isNull() ? null : x.event().answer().toString()).toArray()));
+            ps.setArray(8, con.createArrayOf("bool", es.stream().map(x -> x.event().flag()).toArray()));
+            ps.setArray(9, con.createArrayOf("timestamptz", es.stream().map(x -> x.event().at() == null ? null : Timestamp.from(x.event().at())).toArray()));
+            ps.setArray(10, con.createArrayOf("timestamptz", es.stream().map(x -> x.countedAt() == null ? null : Timestamp.from(x.countedAt())).toArray()));
+            ps.setArray(11, con.createArrayOf("text", es.stream().map(RemovedComputerRules.Logged::outcome).toArray()));
+            return ps;
+        });
+    }
+
+    /**
+     * Writes the removed computer's winning changes (decided by {@link RemovedComputerRules#wins} under the attempt's lock). They take the
+     * seq the attempt had at the removal, so any change she makes later on her new computer (always numbered above it) replaces them.
+     */
+    void applyRemoved(String table, UUID attemptId, UUID tenant, RemovedComputerRules.Removal r, Collection<RemovedComputerRules.Logged> es, Instant now) {
+        List<RemovedComputerRules.Logged> list = new ArrayList<>(es);
+        boolean flags = "flags".equals(table);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(flags ? """
+                    insert into flags (attempt_id, question_id, tenant_id, seq, flagged, updated_at, removed_computer_id, removed_seq)
+                    select ?, x.q, ?, ?, x.f, ?, ?, x.rs from unnest(?::text[], ?::bool[], ?::int4[]) as x(q, f, rs)
+                    on conflict (attempt_id, question_id) do update set seq = excluded.seq, flagged = excluded.flagged, updated_at = excluded.updated_at,
+                      removed_computer_id = excluded.removed_computer_id, removed_seq = excluded.removed_seq""" : """
+                    insert into answers (attempt_id, question_id, tenant_id, seq, answer, answered_at, updated_at, removed_computer_id, removed_seq)
+                    select ?, x.q, ?, ?, x.a, x.at, ?, ?, x.rs from unnest(?::text[], ?::text[], ?::timestamptz[], ?::int4[]) as x(q, a, at, rs)
+                    on conflict (attempt_id, question_id) do update set seq = excluded.seq, answer = excluded.answer, answered_at = excluded.answered_at,
+                      updated_at = excluded.updated_at, removed_computer_id = excluded.removed_computer_id, removed_seq = excluded.removed_seq""");
+            ps.setObject(1, attemptId);
+            ps.setObject(2, tenant);
+            ps.setInt(3, r.seqAtRemoval());
+            ps.setTimestamp(4, Timestamp.from(now));
+            ps.setObject(5, r.computerId());
+            ps.setArray(6, con.createArrayOf("text", list.stream().map(x -> x.event().questionId()).toArray()));
+            if (flags) ps.setArray(7, con.createArrayOf("bool", list.stream().map(x -> x.event().flag()).toArray()));
+            else {
+                ps.setArray(7, con.createArrayOf("text", list.stream().map(x -> x.event().answer() == null || x.event().answer().isNull() ? null : x.event().answer().toString()).toArray()));
+                ps.setArray(8, con.createArrayOf("timestamptz", list.stream().map(x -> Timestamp.from(x.countedAt())).toArray()));
+            }
+            ps.setArray(flags ? 8 : 9, con.createArrayOf("int4", list.stream().map(x -> x.event().seq()).toArray()));
+            return ps;
+        });
+    }
+
     List<Integer> insertEvents(UUID attemptId, UUID tenant, List<SyncEvent> es, Instant now) {
         Integer[] seqs = es.stream().map(SyncEvent::seq).toArray(Integer[]::new);
         String[] qs = es.stream().map(SyncEvent::questionId).toArray(String[]::new);
@@ -665,7 +841,7 @@ public class HallService {
                     insert into answers (attempt_id, question_id, tenant_id, seq, answer, answered_at, updated_at)
                     select ?, x.q, ?, x.seq, x.a, x.at, ? from unnest(?::text[], ?::int4[], ?::text[], ?::timestamptz[]) as x(q, seq, a, at)
                     on conflict (attempt_id, question_id) do update set seq = excluded.seq, answer = excluded.answer,
-                      answered_at = excluded.answered_at, updated_at = excluded.updated_at
+                      answered_at = excluded.answered_at, updated_at = excluded.updated_at, removed_computer_id = null, removed_seq = null
                     where answers.seq < excluded.seq""");
             ps.setObject(1, attemptId);
             ps.setObject(2, tenant);
@@ -686,7 +862,8 @@ public class HallService {
             PreparedStatement ps = con.prepareStatement("""
                     insert into flags (attempt_id, question_id, tenant_id, seq, flagged, updated_at)
                     select ?, x.q, ?, x.seq, x.f, ? from unnest(?::text[], ?::int4[], ?::bool[]) as x(q, seq, f)
-                    on conflict (attempt_id, question_id) do update set seq = excluded.seq, flagged = excluded.flagged, updated_at = excluded.updated_at
+                    on conflict (attempt_id, question_id) do update set seq = excluded.seq, flagged = excluded.flagged, updated_at = excluded.updated_at,
+                      removed_computer_id = null, removed_seq = null
                     where flags.seq < excluded.seq""");
             ps.setObject(1, attemptId);
             ps.setObject(2, tenant);
