@@ -74,7 +74,7 @@ beside every instant people see ("Mon 15 Feb · 10:12 am", Africa/Lagos). Ids fr
 
 ## 1. Help centre (H-01 … H-03, FQ-01, FQ-02, SH-01)
 
-### `GET /support/help/articles?q=&category=&page=0&size=20` (anyone signed in)
+### `GET /support/help/articles?q=&category=&record=false&page=0&size=20` (anyone signed in)
 Published articles for the caller (students: `STUDENTS` and `EVERYONE`; staff: `STAFF` and `EVERYONE`), the university's and the
 platform-wide ones. `q` searches title, text and search words with Postgres full-text search (English stemming), best match first;
 without `q`, newest first.
@@ -83,8 +83,9 @@ without `q`, newest first.
   "scope":"UNIVERSITY|PLATFORM","updatedAt","updatedLabel":"Mon 8 Feb"}],
  "page":0,"size":20,"total":1,"noAnswer":false}
 ```
-`noAnswer:true` (a search with no result) also counts that search for the editors ("Searches with no answer") and the screen offers
-"Raise a ticket" (H-04).
+`noAnswer:true` means the search found nothing; the screen offers "Raise a ticket" (H-04). Live search calls this as she types; the web
+sends `record=true` once, when she presses Enter or leaves the box, so only finished searches with no result are counted for the editors
+("Searches with no answer"), not every prefix she typed.
 
 ### `GET /support/help/articles/{id}` → `{"id","title","body","category","categoryLabel","audience","scope","updatedAt","updatedLabel","helpful":{"yes":12,"no":1},"myVote":true|false|null}`
 ### `POST /support/help/articles/{id}/helpful` `{"helpful":true}` → `{"helpful":{"yes","no"},"myVote":true,"message":"Thanks for telling us."}` (one vote per person; voting again changes it)
@@ -204,8 +205,9 @@ ODeL admin, director, management: every course of the current semester. → `{"i
 - `GET /support/forums/threads/{threadId}?page=&size=` → `{"thread":{…as above, "following":true},"posts":[{"id","body","author":{…},
   "mine","opening":true,"hidden"(moderators only),"reportedByMe","at","atLabel"}],"page","size","total"}`. Hidden posts are left out for
   students (a hidden opening post hides the thread: `404`).
-- `POST /support/forums/threads/{threadId}/posts` `{"body"}` → `201` Post; followers (not the writer) get `forum.reply`. Locked →
-  `409 thread_locked` "This thread is locked. Start a new thread to ask something else."
+- `POST /support/forums/threads/{threadId}/posts` `{"body"}` → `201` Post; followers (not the writer) get `forum.reply` (the bell and
+  email link is `/forum/threads/{threadId}` on the person's portal). Locked → `409 thread_locked` "This thread is locked. Start a new
+  thread to ask something else." (moderators may still post).
 - `POST /support/forums/threads/{threadId}/follow` → `{"following":true,"message":"Following · we will tell you about new replies"}`;
   `DELETE …/follow` → `{"following":false}`.
 - `PUT /support/forums/threads/{threadId}` `{"pinned":true,"locked":false}` (moderators) → Thread.
@@ -232,11 +234,13 @@ Audited `FORUM_POST_HIDDEN`, `FORUM_POST_RESTORED`, `FORUM_AUTHOR_WARNED`, `FORU
 - `GET /support/groups/{courseId}/centres/{centreId}/students?activity=INACTIVE|ACTIVE&q=&page=&size=` (FG-01b all, FG-02 inactive, FG-02b
   "Nobody inactive" when `counts.inactive` is 0) → `{"items":[{"studentId","matricNumber","fullName","lastActiveAt","lastActiveLabel":"16 days ago|Never",
   "inactive":true,"daysInactive":16}],"page","size","total","counts":{"all":38,"inactive":5},"activityAvailable":true,"computedAt"}`.
-  Not his group → `403 not_your_group`.
+  Not his group → `403 not_your_group`. `emptyMessage` carries FG-02b's line ("Nobody in CSC 201 · Ondo has been inactive for 14 days.")
+  or "Activity is being worked out. Try again soon." when reporting-service cannot be read (`activityAvailable:false`).
 - `POST /support/groups/{courseId}/centres/{centreId}/messages` (FG-03, one click) `{"to":"INACTIVE|ALL|SELECTED","studentIds":[],"subject","body"}`
   → `201` the message as centre-service returns it (`docs/api-b7-centres.md` section 8: `audience`, `count`, `delivery`,
-  `"message":"Message sent to 5 students"`), email and bell (`centre.message`), signed "Mr Dele Ojo · Facilitator". Nobody inactive →
-  `409 no_recipient`. Management → `403 read_only`.
+  `"message":"Message sent to 5 students"`) plus `"groupMessageId"`, email and bell (`centre.message`), signed "Mr Dele Ojo ·
+  Facilitator". Nobody inactive → `409 no_recipient`; activity not known yet and `to:"INACTIVE"` → `409 activity_unavailable`; a ticked
+  student outside the group → `403 not_your_group`. Management → `403 read_only`. The message also shows in the coordinator's centre messages.
 - `GET /support/groups/messages?page=&size=` (FG-04 sent messages) → `{"items":[{"id","course":{"code"},"centre":{"name"},"subject","audience",
   "count","sentAt","sentLabel"}]}`; `GET /support/groups/messages/{id}` (FG-03b) → centre-service's message with each recipient's delivery.
 
@@ -268,7 +272,8 @@ Email and bell (`IN_APP`) templates only (push templates exist but are not edite
 the university's copy; the platform default stays underneath. Director and management read (`403 read_only` on writes).
 
 - `GET /notifications/templates?q=&category=&page=&size=` (NT-01) → `{"items":[{"key":"forum.reply","name":"Forum reply","category":"FORUM",
-  "categoryLabel":"Forum replies","channels":["EMAIL","IN_APP"],"customised":false,"updatedAt"}]}` (sorted by category then name).
+  "categoryLabel":"Forum replies","channels":["EMAIL","IN_APP"],"customised":false,"updatedAt"}]}` (sorted by key, so each area's
+messages sit together; `category` filters to one settings category).
 - `GET /notifications/templates/{key}` (NT-02) → `{"key","name","category","channels":[{"channel":"EMAIL","subject","body","defaultSubject",
   "defaultBody","customised":true,"updatedAt"}],"placeholders":["name","ticket","subject","url","universityName"]}`.
 - `PUT /notifications/templates/{key}/{channel}` `{"subject","body"}` → the template. A placeholder the default does not have →
