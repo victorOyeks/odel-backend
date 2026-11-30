@@ -227,7 +227,8 @@ the same mark again → `409 no_change`. Audited `CENTRE_ATTENDANCE_CORRECTED` w
   Errors: `410 qr_expired` "This code has changed. Scan the code on the screen again." (CI-02b); `403 not_on_list` "You are not on the
   list for MTH 211 tutorial. It is for students registered for MTH 211 at Akure Study Centre." (CI-02c; logged for the coordinator);
   `409 check_in_closed` "Check-in for MTH 211 tutorial closed at 10:15. Ask Mrs Bisi Ade to mark you." (CI-02d); a typed code that
-  matches no open check-in → `400 wrong_code` "That code is not right. Check the code under the QR and try again." Five wrong codes
+  matches no open check-in → `400 wrong_code` "That code is not right. Check the code under the QR and try again.", except a code shown
+  in the last two minutes of a check-in closed within the hour → `409 check_in_closed` (as above) Five wrong codes
   in 10 minutes → `429 too_many_tries`. CI-02e (no camera permission) is the browser's; the page offers the typed code.
 
 ## 7. Centre profile and change requests (CD-07, CD-07b, CD-07c; backlog D7 B17)

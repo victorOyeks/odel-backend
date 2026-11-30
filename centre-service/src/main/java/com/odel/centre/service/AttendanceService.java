@@ -418,23 +418,7 @@ public class AttendanceService {
             closedCheck(s, now);
             if (!CheckInCodes.fresh(d.window(), nowWindow)) throw expired();
         } else {
-            limitTries(userId, now);
-            String code = CheckInCodes.normalise(in == null ? null : in.code());
-            if (code == null) throw wrongCode(userId, now);
-            s = null;
-            boolean old = false;
-            for (CentreSession o : sessions.checkInOpen()) {
-                for (long w = nowWindow; w >= nowWindow - 6; w--) {
-                    if (!CheckInCodes.code(o.getQrKey(), o.getId(), w).equals(code)) continue;
-                    if (CheckInCodes.fresh(w, nowWindow)) s = o;
-                    else old = true;
-                }
-                if (s != null) break;
-            }
-            if (s == null) {
-                if (old) throw expired();
-                throw wrongCode(userId, now);
-            }
+            s = sessionOfTypedCode(userId, in == null ? null : in.code(), now);
             closedCheck(s, now);
         }
         SessionStudent x = students.one(s.getId(), me.id()).orElse(null);
@@ -488,6 +472,52 @@ public class AttendanceService {
         throw new ApiException(HttpStatus.CONFLICT, "check_in_closed", "Check-in for " + s.displayTitle()
                 + (closedAt == null ? " is not open." : " closed at " + Labels.time(closedAt) + ".")
                 + " Ask " + (who == null ? "the centre coordinator" : who) + " to mark you.");
+    }
+
+    /**
+     * The open check-in whose code (this window or the one before) the student typed (CI-02e). A code from an older window has
+     * expired; a code from a check-in that just closed says so; anything else is a wrong code (five in ten minutes wait).
+     */
+    private CentreSession sessionOfTypedCode(UUID userId, String typed, Instant now) {
+        limitTries(userId, now);
+        String code = CheckInCodes.normalise(typed);
+        if (code == null) {
+            throw wrongCode(userId, now);
+        }
+        long nowWindow = CheckInCodes.window(now, props.qrSeconds());
+        boolean seenOldCode = false;
+        for (CentreSession open : sessions.checkInOpen()) {
+            for (long window = nowWindow; window >= nowWindow - 6; window--) {
+                if (!CheckInCodes.code(open.getQrKey(), open.getId(), window).equals(code)) {
+                    continue;
+                }
+                if (CheckInCodes.fresh(window, nowWindow)) {
+                    return open;
+                }
+                seenOldCode = true;
+            }
+        }
+        if (seenOldCode) {
+            throw expired();
+        }
+        closedIfRecentCode(code, now);
+        throw wrongCode(userId, now);
+    }
+
+    /**
+     * A code copied from the screen just before the coordinator closed check-in: say it has closed (CI-02d) rather than "not right".
+     * Only check-ins closed in the last hour, and only the codes shown in their last two minutes.
+     */
+    private void closedIfRecentCode(String code, Instant now) {
+        int secs = props.qrSeconds();
+        for (CentreSession closed : sessions.checkInClosedSince(now.minus(Duration.ofHours(1)))) {
+            long lastWindow = CheckInCodes.window(closed.getCheckInClosedAt(), secs);
+            for (long window = lastWindow; window >= lastWindow - 6; window--) {
+                if (CheckInCodes.code(closed.getQrKey(), closed.getId(), window).equals(code)) {
+                    closedCheck(closed, now);
+                }
+            }
+        }
     }
 
     private void limitTries(UUID userId, Instant now) {

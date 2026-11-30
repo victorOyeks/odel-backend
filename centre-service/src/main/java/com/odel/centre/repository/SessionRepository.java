@@ -26,6 +26,10 @@ public interface SessionRepository extends JpaRepository<CentreSession, UUID> {
     @Query("select s from CentreSession s where s.checkInOpen = true and s.status = com.odel.centre.entity.CentreSession.Status.SCHEDULED")
     List<CentreSession> checkInOpen();
 
+    /** Check-ins closed by the coordinator at or after `since` (a code typed just after closing says "closed", not "wrong"). */
+    @Query("select s from CentreSession s where s.checkInOpen = false and s.checkInClosedAt >= ?1 and s.status = com.odel.centre.entity.CentreSession.Status.SCHEDULED")
+    List<CentreSession> checkInClosedSince(Instant since);
+
     @Query("select s from CentreSession s where s.id in ?1")
     List<CentreSession> byIds(java.util.Collection<UUID> ids);
 }

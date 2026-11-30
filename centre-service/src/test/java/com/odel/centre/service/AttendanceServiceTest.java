@@ -90,6 +90,9 @@ class AttendanceServiceTest {
         onList(dayo);
         when(sessions.findInTenant(any())).thenAnswer(i -> Optional.ofNullable(sessionRows.get(i.<UUID>getArgument(0))));
         when(sessions.checkInOpen()).thenAnswer(i -> sessionRows.values().stream().filter(CentreSession::isCheckInOpen).toList());
+        when(sessions.checkInClosedSince(any())).thenAnswer(i -> sessionRows.values().stream()
+                .filter(s -> !s.isCheckInOpen() && s.getCheckInClosedAt() != null && !s.getCheckInClosedAt().isBefore(i.getArgument(0)))
+                .toList());
         when(sessions.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         when(list.forSession(any())).thenAnswer(i -> studentRows.stream().filter(x -> x.getSessionId().equals(i.getArgument(0))).toList());
         when(list.one(any(), any())).thenAnswer(i -> studentRows.stream().filter(x -> x.getSessionId().equals(i.getArgument(0))
@@ -238,6 +241,18 @@ class AttendanceServiceTest {
                     assertThat(((ApiException) e).code()).isEqualTo("check_in_closed");
                     assertThat(e.getMessage()).contains("Ask Bisi Ade");
                 });
+    }
+
+    @Test
+    void aCodeTypedJustAfterClosingSaysClosed() {
+        service.openCheckIn(tutorial, null, ade);
+        String code = (String) service.checkIn(tutorial).get("codeLabel");
+        service.closeCheckIn(tutorial, ade);
+        clock.now = clock.now.plusSeconds(30);
+        assertThatThrownBy(() -> service.checkInAsStudent(adeola, adeola.userId(), new CheckInIn(null, code)))
+                .extracting("code").isEqualTo("check_in_closed");
+        assertThatThrownBy(() -> service.checkInAsStudent(adeola, adeola.userId(), new CheckInIn(null, "ZZZ ZZZ")))
+                .extracting("code").isEqualTo("wrong_code");
     }
 
     @Test
