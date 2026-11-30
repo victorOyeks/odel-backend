@@ -31,6 +31,8 @@ public class Offering {
     private String outline;
     private String objectives;
     private UUID copiedFromId;
+    /** B11: set when the semester is closed; the course is then a read-only archive. */
+    private Instant archivedAt;
     private Instant createdAt;
     private Instant updatedAt;
 

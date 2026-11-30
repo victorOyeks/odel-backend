@@ -21,4 +21,9 @@ public interface OfferingRepository extends JpaRepository<Offering, UUID> {
 
     @Query("select o from Offering o where o.courseId = ?1 order by o.sessionName desc, o.semesterNumber desc")
     List<Offering> forCourse(UUID courseId);
+
+    /** B11: every course of a closed semester becomes a read-only archive (already archived ones keep their date). */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update Offering o set o.archivedAt = ?3 where o.tenantId = ?1 and o.semesterId = ?2 and o.archivedAt is null")
+    int archiveSemester(UUID tenantId, UUID semesterId, java.time.Instant now);
 }
