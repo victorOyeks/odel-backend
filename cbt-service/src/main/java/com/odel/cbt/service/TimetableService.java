@@ -832,7 +832,7 @@ public class TimetableService {
             ExamSlot s = byId.get(c.getSlotId());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("candidate", Views.candidate(c, null, null, now, props.offlineSeconds()));
-            m.put("slot", Map.of("id", s.getId(), "course", Views.course(s), "label", Labels.when(s.getStartsAt(), s.getEndsAt()), "kind", s.getKind().name()));
+            m.put("slot", Map.of("id", s.getId(), "exam", Views.exam(s), "course", Views.course(s), "label", Labels.when(s.getStartsAt(), s.getEndsAt()), "kind", s.getKind().name()));
             m.put("reason", c.getAbsenceReason());
             m.put("reasonLabel", Views.absenceLabel(c.getAbsenceReason()));
             Candidate next = c.getMovedToCandidateId() == null ? null : byCand.get(c.getMovedToCandidateId());

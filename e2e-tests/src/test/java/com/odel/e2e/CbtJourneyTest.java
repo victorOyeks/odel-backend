@@ -866,6 +866,7 @@ class CbtJourneyTest {
         assertThat(abs).hasSize(1);
         String sola = abs.at("/0/candidate/id").asText();
         assertThat(abs.at("/0/reasonLabel").asText()).isEqualTo("Did not come");
+        assertThat(abs.at("/0/slot/exam/id").asText()).isNotBlank(); // the web books the make-up for this exam
         ok(put(adeB, "/api/v1/cbt/candidates/" + sola + "/absence", Map.of("reason", "SICK_EVIDENCE_SEEN", "note", "Hospital letter")), 200);
         Map<String, Object> mk = slotBody("CSC 201", monday.plusDays(12), "09:00");
         mk.put("kind", "MAKEUP");
