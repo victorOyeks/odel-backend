@@ -64,4 +64,14 @@ public class Exam {
     private Instant remindedAt;
     private Instant markedAt;
     private String markedByName;
+    // B10 online proctored (PR-03 rules)
+    private boolean onlineProctored;
+    private Instant opensAt;
+    private Instant closesAt;
+    private int snapshotIntervalSeconds;
+    private int snapshotGapMinutes;
+    private int snapshotMaxKb;
+    private int maxWarnings;
+    private int allowedTabSwitches;
+    private int keepSnapshotsDays;
 }

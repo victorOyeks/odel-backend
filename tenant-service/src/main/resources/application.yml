@@ -21,3 +21,25 @@ springdoc:
     path: /api-docs/tenant
   swagger-ui:
     enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  health:
+    # SA-06 platform health: each service's /actuator/health is checked every minute and kept per hour for uptime.
+    jobs-enabled: ${ODEL_HEALTH_JOBS:true}
+    content-url: ${ODEL_CONTENT_URL:http://127.0.0.1:9308}
+    services:
+      - { name: api-gateway, label: "Gateway", url: "http://${GATEWAY_HOST:127.0.0.1}:9300" }
+      - { name: identity-service, label: "Sign-in and accounts", url: "http://127.0.0.1:9301" }
+      - { name: tenant-service, label: "Universities and branding", url: "http://127.0.0.1:9302" }
+      - { name: notification-service, label: "Email and the bell", url: "http://127.0.0.1:9303" }
+      - { name: academic-service, label: "Sessions, programmes and courses", url: "http://127.0.0.1:9304" }
+      - { name: student-service, label: "Students", url: "http://127.0.0.1:9305" }
+      - { name: payment-service, label: "Payments", url: "http://127.0.0.1:9306" }
+      - { name: registration-service, label: "Course registration", url: "http://127.0.0.1:9307" }
+      - { name: content-service, label: "Course content and video", url: "http://127.0.0.1:9308" }
+      - { name: live-service, label: "Live classes", url: "http://127.0.0.1:9309" }
+      - { name: exam-service, label: "Exams", url: "http://127.0.0.1:9310" }
+      - { name: cbt-service, label: "CBT and exam timetable", url: "http://127.0.0.1:9311" }
+      - { name: results-service, label: "Results", url: "http://127.0.0.1:9312" }
+      - { name: centre-service, label: "Study centres", url: "http://127.0.0.1:9313" }
+      - { name: reporting-service, label: "Reports and dashboards", url: "http://127.0.0.1:9314" }

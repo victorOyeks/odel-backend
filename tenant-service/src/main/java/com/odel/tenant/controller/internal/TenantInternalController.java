@@ -22,7 +22,11 @@ public class TenantInternalController {
     private final CustomDomainService domains;
     private final TenantSetupService setup;
 
-    public TenantInternalController(HostResolver hosts, TenantRepository tenants, CustomDomainService domains, TenantSetupService setup) {
+    private final com.odel.tenant.service.FeatureSwitchService features;
+
+    public TenantInternalController(HostResolver hosts, TenantRepository tenants, CustomDomainService domains, TenantSetupService setup,
+                                    com.odel.tenant.service.FeatureSwitchService features) {
+        this.features = features;
         this.hosts = hosts;
         this.tenants = tenants;
         this.domains = domains;
@@ -52,6 +56,12 @@ public class TenantInternalController {
     public TenantView tenant(@PathVariable UUID id) {
         // portalUrl: where emails should send people (the university's own domain once live, else its platform address).
         return tenants.findById(id).map(t -> TenantView.of(t, t.isPlatform() ? null : setup.portalUrl(t))).orElseThrow(ApiException::notFound);
+    }
+
+    /** B10: the university's feature switches, read by every service through common FeatureSwitches (kept 30 seconds there). */
+    @GetMapping("/tenants/{id}/features")
+    public com.odel.tenant.dto.OperationsDtos.Switches features(@PathVariable UUID id) {
+        return new com.odel.tenant.dto.OperationsDtos.Switches(features.switches(id));
     }
 
     /** Every university, newest first (payment-service's provider list, B2). */

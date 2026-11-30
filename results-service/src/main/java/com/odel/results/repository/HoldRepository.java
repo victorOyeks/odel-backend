@@ -19,4 +19,8 @@ public interface HoldRepository extends JpaRepository<Hold, UUID> {
 
     @Query("select h from Hold h where h.studentId = ?1 and h.semesterId = ?2 and h.status = com.odel.results.entity.Hold.Status.ACTIVE")
     Optional<Hold> active(UUID studentId, UUID semesterId);
+
+    /** B10: every hold of a student still in force, whatever the semester (a transcript waits for them). */
+    @Query("select h from Hold h where h.studentId = ?1 and h.status = com.odel.results.entity.Hold.Status.ACTIVE")
+    java.util.List<Hold> activeForStudent(UUID studentId);
 }

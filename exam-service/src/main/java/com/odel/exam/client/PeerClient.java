@@ -69,7 +69,18 @@ public class PeerClient {
         return c == null || c.items() == null ? List.of() : c.items();
     }
 
+    /** B10: the courses a student is registered for in a semester (kept 15 seconds). */
+    public StudentCourses registeredCourses(UUID studentId, UUID semesterId) {
+        return cached("registered" + studentId + semesterId, 15_000, () -> internal.getAt(props.registrationUrl(),
+                "/internal/registration/students/" + studentId + "/courses?semesterId=" + semesterId, StudentCourses.class));
+    }
+
     // ---- student
+    /** B10: the signed-in student's record (kept a minute). */
+    public StudentRef studentByUser(UUID userId) {
+        return cached("student" + userId, 60_000, () -> internal.get(Service.STUDENTS, "/internal/students/by-user/" + userId, StudentRef.class));
+    }
+
     public List<StudentRef> roster() {
         Roster r = cached("roster", 30_000, () -> internal.get(Service.STUDENTS, "/internal/students/roster", Roster.class));
         return r == null || r.items() == null ? List.of() : r.items();

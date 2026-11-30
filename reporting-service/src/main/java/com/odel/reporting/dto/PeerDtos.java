@@ -108,4 +108,10 @@ public final class PeerDtos {
 
     // ---- tenant
     public record TenantView(UUID id, String kind, String slug, String name, String shortName, String status) {}
+
+    // ---- assessment-service (B8; the B10 assessment-completion hook)
+    /** One student's coursework in the semester: how many assessments were set for her courses and how many she completed. */
+    public record CompletionItem(UUID studentId, int set, int done) {}
+
+    public record AssessmentCompletion(List<CompletionItem> items) {}
 }

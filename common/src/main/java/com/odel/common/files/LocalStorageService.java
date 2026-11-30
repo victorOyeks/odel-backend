@@ -54,6 +54,16 @@ public class LocalStorageService implements StorageService {
         }
     }
 
+    @Override
+    public boolean delete(String key) {
+        try {
+            Files.deleteIfExists(path(key));
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     public Path path(String key) {
         Path p = root.resolve(key).normalize();
         if (!p.startsWith(root)) throw new IllegalArgumentException("Bad key");

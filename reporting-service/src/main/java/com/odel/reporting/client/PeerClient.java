@@ -47,6 +47,24 @@ public class PeerClient {
         return v;
     }
 
+    /**
+     * B10 hook for assessment completion: assessment-service (B8) answers GET /internal/assessments/completion?semesterId= with
+     * {"items":[{"studentId","set":4,"done":3}]}. Until it does (not running, not built yet, or any failure), empty: the report shows "–".
+     */
+    public java.util.Optional<AssessmentCompletion> assessmentCompletion(UUID semesterId) {
+        try {
+            AssessmentCompletion answer = internal.getAt(props.assessmentUrl(), "/internal/assessments/completion?semesterId=" + semesterId,
+                    AssessmentCompletion.class);
+            if (answer == null || answer.items() == null) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(answer);
+        } catch (RuntimeException e) {
+            log.info("Assessment completion not available: {}", e.getMessage());
+            return java.util.Optional.empty();
+        }
+    }
+
     /** A part of the refresh that may be missing: 404 or 503 → the fallback. Any other failure stops the refresh. */
     private <T> T optional(String what, Supplier<T> call, T fallback) {
         try {

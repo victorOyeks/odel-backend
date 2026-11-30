@@ -69,10 +69,45 @@ public class ApprovalController {
         return approvals.note(cu.user(), in);
     }
 
+    /** RS-09: a department's broadsheet at a level, or (B10) one programme's: departmentId or programmeId. */
     @GetMapping("/broadsheet")
-    public Broadsheet broadsheet(CurrentUserArg.Holder cu, @RequestParam(required = false) UUID semesterId, @RequestParam UUID departmentId,
+    public Broadsheet broadsheet(CurrentUserArg.Holder cu, @RequestParam(required = false) UUID semesterId,
+                                 @RequestParam(required = false) UUID departmentId, @RequestParam(required = false) UUID programmeId,
                                  @RequestParam(required = false) Integer level) {
-        return approvals.broadsheet(cu.user(), semesterId, departmentId, level);
+        return approvals.broadsheet(cu.user(), semesterId, departmentId, programmeId, level);
+    }
+
+    /** B10: the same broadsheet as an Excel file. */
+    @GetMapping("/broadsheet.xlsx")
+    public ResponseEntity<byte[]> broadsheetXlsx(CurrentUserArg.Holder cu, @RequestParam(required = false) UUID semesterId,
+                                                 @RequestParam(required = false) UUID departmentId, @RequestParam(required = false) UUID programmeId,
+                                                 @RequestParam(required = false) Integer level) {
+        Broadsheet sheet = approvals.broadsheet(cu.user(), semesterId, departmentId, programmeId, level);
+        byte[] body = com.odel.results.service.XlsxWriter.write("Broadsheet", com.odel.results.service.BroadsheetFiles.header(sheet),
+                com.odel.results.service.BroadsheetFiles.rows(sheet));
+        return file(body, com.odel.results.service.BroadsheetFiles.fileName(sheet, "xlsx"),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    /** B10: the same broadsheet as an A4 landscape PDF. */
+    @GetMapping("/broadsheet.pdf")
+    public ResponseEntity<byte[]> broadsheetPdf(CurrentUserArg.Holder cu, @RequestParam(required = false) UUID semesterId,
+                                                @RequestParam(required = false) UUID departmentId, @RequestParam(required = false) UUID programmeId,
+                                                @RequestParam(required = false) Integer level) {
+        Broadsheet sheet = approvals.broadsheet(cu.user(), semesterId, departmentId, programmeId, level);
+        String programmeName = approvals.programmeName(sheet.semester().id(), programmeId);
+        String title = com.odel.results.service.BroadsheetFiles.title(sheet, programmeName);
+        String subtitle = sheet.students().size() + " students" + (sheet.cards().passRate() == null ? "" : " · pass rate " + sheet.cards().passRate() + "%");
+        byte[] body = com.odel.results.service.PdfTable.write(approvals.universityName(), title, subtitle,
+                com.odel.results.service.BroadsheetFiles.header(sheet), com.odel.results.service.BroadsheetFiles.rows(sheet), null);
+        return file(body, com.odel.results.service.BroadsheetFiles.fileName(sheet, "pdf"), "application/pdf");
+    }
+
+    static ResponseEntity<byte[]> file(byte[] body, String fileName, String contentType) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(contentType))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .body(body);
     }
 
     @GetMapping(value = "/broadsheet.csv", produces = "text/csv")

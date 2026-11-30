@@ -52,6 +52,8 @@ public final class ResultMath {
         String examPart = switch (examStatus == null ? "NONE" : examStatus) {
             case "ABSENT" -> "Absent from the exam";
             case "MARKING", "AWAITING_THEORY" -> "Exam marking not complete";
+            // B10: an online exam sitting waiting for the exam officer's review or the misconduct panel.
+            case "HELD" -> "Exam held for a proctoring review";
             default -> "Exam score missing";
         };
         if (missing.size() == 2) return "No coursework · " + examPart.substring(0, 1).toLowerCase(Locale.ROOT) + examPart.substring(1);
