@@ -24,6 +24,12 @@ spring:
           order: -1
           predicates:
             - Path=/api/v1/payments,/api/v1/payments/**,/api/v1/fees/**,/api/v1/platform/payments/**,/api/v1/dev/payments/**,/api-docs/payment
+        # B10: the provider's support view of an account is identity-service's, inside tenant-service's /api/v1/platform/**.
+        - id: identity-support-views
+          uri: http://${IDENTITY_HOST:127.0.0.1}:9301
+          order: -1
+          predicates:
+            - Path=/api/v1/platform/support-views,/api/v1/platform/support-views/**,/api/v1/dev/support-views/**
         # Before tenant-service's /api/v1/public/**: slip verification belongs to registration-service.
         - id: registration-public
           uri: http://${REGISTRATION_HOST:127.0.0.1}:9307

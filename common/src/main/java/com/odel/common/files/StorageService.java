@@ -19,4 +19,7 @@ public interface StorageService {
 
     /** Size of a stored object, or empty if it is not there (used to confirm a browser upload). */
     OptionalLong size(String key);
+
+    /** Removes a stored object (B10: webcam photos past their keep period). True when it is gone afterwards. */
+    boolean delete(String key);
 }

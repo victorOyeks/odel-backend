@@ -32,6 +32,11 @@ public final class PeerDtos {
 
     public record CourseStudents(UUID semesterId, List<CourseStudent> items) {}
 
+    /** B10: the courses a student is registered for in a semester. */
+    public record RegisteredCourse(UUID courseId, String code, String title) {}
+
+    public record StudentCourses(boolean registered, List<RegisteredCourse> courses) {}
+
     // ---- student-service
     public record StudentRef(UUID id, UUID userId, String matricNumber, String fullName, String firstName, String email, UUID centreId,
                              String centreCode, String centreName, String status) {}

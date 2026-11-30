@@ -71,12 +71,43 @@ public class PlatformController {
         this.clock = clock;
     }
 
+    /** SA-01: universities, newest first, with a search on name, short name or slug and a status filter (paged). */
     @GetMapping("/tenants")
-    public Map<String, List<TenantRow>> list() {
-        List<TenantRow> rows = tenants.findByKindOrderByCreatedAtDesc(Tenant.Kind.UNIVERSITY).stream()
-                .map(t -> new TenantRow(t.getId(), t.getName(), t.getShortName(), t.getSlug(), t.getWebAddress(), t.getStatus().name(),
-                        0, 0, t.getCreatedAt(), admin(t))).toList();
-        return Map.of("items", rows);
+    public com.odel.tenant.dto.OperationsDtos.UniversityPage list(@RequestParam(required = false) String q,
+                                                                  @RequestParam(required = false) String status,
+                                                                  @RequestParam(defaultValue = "0") int page,
+                                                                  @RequestParam(defaultValue = "25") int size) {
+        int pageSize = Math.min(Math.max(size, 1), 100);
+        int pageNumber = Math.max(page, 0);
+        String pattern = "%" + (q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT)) + "%";
+        List<Tenant.Status> statuses = statuses(status);
+        var found = tenants.search(pattern, statuses, org.springframework.data.domain.PageRequest.of(pageNumber, pageSize));
+        List<TenantRow> rows = new ArrayList<>();
+        // One identity call per row for the first admin: a page holds at most 100 universities.
+        for (Tenant t : found.getContent()) {
+            rows.add(new TenantRow(t.getId(), t.getName(), t.getShortName(), t.getSlug(), t.getWebAddress(), t.getStatus().name(),
+                    0, 0, t.getCreatedAt(), admin(t)));
+        }
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        for (Tenant.Status s : Tenant.Status.values()) {
+            counts.put(s.name(), 0L);
+        }
+        for (Object[] row : tenants.countByStatus()) {
+            counts.put(((Tenant.Status) row[0]).name(), (Long) row[1]);
+        }
+        return new com.odel.tenant.dto.OperationsDtos.UniversityPage(rows, pageNumber, pageSize, found.getTotalElements(), counts);
+    }
+
+    static List<Tenant.Status> statuses(String status) {
+        if (status == null || status.isBlank() || status.equalsIgnoreCase("ALL")) {
+            return List.of(Tenant.Status.values());
+        }
+        try {
+            return List.of(Tenant.Status.valueOf(status.trim().toUpperCase(java.util.Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid", "Choose a status: SETTING_UP, LIVE or SUSPENDED.",
+                    Map.of("status", "Choose SETTING_UP, LIVE or SUSPENDED."));
+        }
     }
 
     @GetMapping("/tenants/address-available")

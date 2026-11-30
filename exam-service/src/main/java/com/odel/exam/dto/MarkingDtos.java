@@ -89,7 +89,7 @@ public final class MarkingDtos {
 
     public record InternalExam(UUID id, UUID courseId, String courseCode, String courseTitle, UUID semesterId, UUID sessionId, String mode, String status,
                                int durationMinutes, double totalMarks, int objectiveCount, int theoryShown, int theoryAnswerCount, int questionCount,
-                               int paperVersion, Instant publishedAt, String title, Instant printAt) {}
+                               int paperVersion, Instant publishedAt, String title, Instant printAt, boolean online) {}
 
     public record InternalExams(List<InternalExam> items) {}
 

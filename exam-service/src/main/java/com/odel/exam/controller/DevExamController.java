@@ -24,8 +24,10 @@ public class DevExamController {
     private final PaperService papers;
     private final SubmissionService submissions;
     private final ExamJobs jobs;
+    private final com.odel.exam.service.ProctorJobs proctorJobs;
 
-    public DevExamController(PaperService papers, SubmissionService submissions, ExamJobs jobs) {
+    public DevExamController(PaperService papers, SubmissionService submissions, ExamJobs jobs, com.odel.exam.service.ProctorJobs proctorJobs) {
+        this.proctorJobs = proctorJobs;
         this.papers = papers;
         this.submissions = submissions;
         this.jobs = jobs;
@@ -59,5 +61,14 @@ public class DevExamController {
     public Map<String, Integer> run(@RequestBody(required = false) Map<String, Integer> in) {
         int after = in == null || in.get("after") == null ? 60 : in.get("after");
         return Map.of("scriptsReady", jobs.run(after));
+    }
+
+    /** B10: runs the proctoring jobs now (time-up submissions, deleting photos past their keep period). */
+    @PostMapping("/proctoring/jobs/run")
+    public Map<String, Integer> runProctoring() {
+        tenant();
+        int submitted = proctorJobs.submitTimedOut();
+        int deleted = proctorJobs.deleteOldPhotos();
+        return Map.of("submitted", submitted, "photosDeleted", deleted);
     }
 }

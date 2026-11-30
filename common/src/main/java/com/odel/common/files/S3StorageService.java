@@ -57,6 +57,18 @@ public class S3StorageService implements StorageService {
         }
     }
 
+    @Override
+    public boolean delete(String key) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(presign("DELETE", key, Duration.ofMinutes(1))))
+                    .DELETE().timeout(Duration.ofSeconds(10)).build();
+            HttpResponse<Void> res = http.send(req, HttpResponse.BodyHandlers.discarding());
+            return res.statusCode() == 204 || res.statusCode() == 200 || res.statusCode() == 404;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private String presign(String method, String key, Duration ttl) {
         String host = endpoint.getHost() + (endpoint.getPort() > 0 ? ":" + endpoint.getPort() : "");
         String basePath = endpoint.getPath() == null ? "" : endpoint.getPath().replaceAll("/$", "");

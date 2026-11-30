@@ -35,6 +35,15 @@ public final class Labels {
         return DAY.format(z) + " · " + TIME.format(z).toLowerCase(Locale.UK);
     }
 
+    /** "Tue 13 Apr · 1:00 pm – 2:00 pm" (an online exam's window); null when either end is missing. */
+    public static String window(Instant opens, Instant closes) {
+        if (opens == null || closes == null) {
+            return null;
+        }
+        String closing = TIME.format(closes.atZone(LAGOS)).toLowerCase(Locale.UK);
+        return at(opens) + " – " + closing;
+    }
+
     /** 90 → "1 hr 30 min", 120 → "2 hours", 45 → "45 min", 60 → "1 hour". */
     public static String duration(int minutes) {
         int h = minutes / 60, m = minutes % 60;
