@@ -5,8 +5,9 @@
  *        --candidates 500 --offline 0.3 --answers 40 --pace-ms 400
  *
  * Needs cbt-service in the dev profile: POST /api/v1/dev/cbt/load/setup makes a started sitting with stand-in candidates already seated
- * and slipped (the host must be a university that exists). Each candidate is a virtual thread playing the exam-hall browser: sign in
- * with matric number and slip code, download the paper, then answer (a random question, a random choice, sometimes changing an earlier
+ * and slipped (the host must be a university that exists) and gives each room a setup code. Each candidate is a virtual thread playing
+ * the exam-hall browser: set up its computer for the room with that code (POST /cbt/hall/computers, then X-Cbt-Computer on every call),
+ * sign in with matric number and slip code, download the paper, then answer (a random question, a random choice, sometimes changing an earlier
  * answer), keeping every change in an outbox with a per-candidate sequence number and syncing it in batches. A share of candidates
  * (--offline) loses the internet for a burst in the middle and keeps answering; when back they send the whole outbox, in random order,
  * with random replays of what was already acknowledged. At the end each submits (final + finalSeq) and resends until the server says
@@ -38,6 +39,10 @@ public class CbtSyncLoad {
     record Res(int status, String body) {}
 
     static Res call(String method, String path, String json, String token) {
+        return call(method, path, json, token, null);
+    }
+
+    static Res call(String method, String path, String json, String token, String computer) {
         for (int attempt = 0; ; attempt++) {
             long t0 = System.nanoTime();
             try {
@@ -45,6 +50,7 @@ public class CbtSyncLoad {
                         .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
                 if (json != null) b.header("Content-Type", "application/json");
                 if (token != null) b.header("X-Cbt-Token", token);
+                if (computer != null) b.header("X-Cbt-Computer", computer);
                 HttpResponse<String> r = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
                 requests.incrementAndGet();
                 if (path.endsWith("/sync")) latencies.add((System.nanoTime() - t0) / 1_000_000);
@@ -84,7 +90,8 @@ public class CbtSyncLoad {
 
     /** One exam-hall browser. */
     static final class Candidate implements Callable<String> {
-        final String matric, code, hallKey;
+        final String matric, code, hallKey, setupCode, seat;
+        String computer;
         final boolean dropsOffline;
         final Random r;
         String token;
@@ -95,10 +102,12 @@ public class CbtSyncLoad {
         int seq = 0;
         boolean submitted;
 
-        Candidate(String matric, String code, String hallKey, boolean dropsOffline, long seed) {
+        Candidate(String matric, String code, String hallKey, String setupCode, String seat, boolean dropsOffline, long seed) {
             this.matric = matric;
             this.code = code;
             this.hallKey = hallKey;
+            this.setupCode = setupCode;
+            this.seat = seat;
             this.dropsOffline = dropsOffline;
             this.r = new Random(seed);
         }
@@ -115,7 +124,7 @@ public class CbtSyncLoad {
                 sb.append("],\"lastSeq\":").append(seq);
                 if (fin) sb.append(",\"final\":true,\"finalSeq\":").append(seq);
                 sb.append('}');
-                Res res = CbtSyncLoad.call("POST", "/api/v1/cbt/hall/sync", sb.toString(), token);
+                Res res = CbtSyncLoad.call("POST", "/api/v1/cbt/hall/sync", sb.toString(), token, computer);
                 if (res.status() != 200) throw new IllegalStateException(matric + " sync " + res.status() + " " + res.body());
                 Matcher m = Pattern.compile("\"acked\":\\[([0-9,]*)]").matcher(res.body());
                 if (m.find() && !m.group(1).isEmpty()) for (String s : m.group(1).split(",")) {
@@ -129,11 +138,15 @@ public class CbtSyncLoad {
 
         @Override
         public String call() throws Exception {
+            Res pc = CbtSyncLoad.call("POST", "/api/v1/cbt/hall/computers",
+                    "{\"hallKey\":\"" + hallKey + "\",\"setupCode\":\"" + setupCode + "\",\"label\":\"" + seat + "\"}", null);
+            if (pc.status() != 201) throw new IllegalStateException(matric + " computer set-up " + pc.status() + " " + pc.body());
+            computer = str(pc.body(), "computerSecret");
             Res in = CbtSyncLoad.call("POST", "/api/v1/cbt/hall/sign-in",
-                    "{\"hallKey\":\"" + hallKey + "\",\"matricNumber\":\"" + matric + "\",\"slipCode\":\"" + code + "\",\"deviceId\":\"load\"}", null);
+                    "{\"hallKey\":\"" + hallKey + "\",\"matricNumber\":\"" + matric + "\",\"slipCode\":\"" + code + "\",\"deviceId\":\"load\"}", null, computer);
             if (in.status() != 200) throw new IllegalStateException(matric + " sign-in " + in.status() + " " + in.body());
             token = str(in.body(), "token");
-            Res paper = CbtSyncLoad.call("GET", "/api/v1/cbt/hall/paper", null, token);
+            Res paper = CbtSyncLoad.call("GET", "/api/v1/cbt/hall/paper", null, token, computer);
             if (paper.status() != 200) throw new IllegalStateException(matric + " paper " + paper.status());
             Matcher m = Pattern.compile("\"questionId\":\"([^\"]+)\"").matcher(paper.body());
             while (m.find()) questions.add(m.group(1));
@@ -180,12 +193,12 @@ public class CbtSyncLoad {
         Random r = new Random(42);
         int n = 0;
         List<String[]> found = new ArrayList<>();
-        while (m.find()) found.add(new String[]{str(m.group(), "matricNumber"), str(m.group(), "slipCode"), str(m.group(), "hallKey")});
+        while (m.find()) found.add(new String[]{str(m.group(), "matricNumber"), str(m.group(), "slipCode"), str(m.group(), "hallKey"), str(m.group(), "setupCode"), str(m.group(), "seat")});
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < found.size(); i++) order.add(i);
         Collections.shuffle(order, r);
         Set<Integer> drop = new HashSet<>(order.subList(0, (int) Math.round(offline * found.size())));
-        for (String[] f : found) { cs.add(new Candidate(f[0], f[1], f[2], drop.contains(n), n)); n++; }
+        for (String[] f : found) { cs.add(new Candidate(f[0], f[1], f[2], f[3], f[4], drop.contains(n), n)); n++; }
         if (cs.isEmpty()) throw new IllegalStateException("no candidates in " + setup.body());
         long offlineCount = cs.stream().filter(c -> c.dropsOffline).count();
         System.out.printf("Slot %s · %d candidates · %d drop offline for %d s · %d answers each%n", slotId, cs.size(), offlineCount, burstMs / 1000, answers);

@@ -32,6 +32,8 @@ public class Attempt {
     private String tokenHash;
     private Instant tokenIssuedAt;
     private String deviceId;
+    /** The set-up hall computer she last signed in on. */
+    private UUID computerId;
     private String paperId;
     private String paperVersion;
     private String paperChecksum;

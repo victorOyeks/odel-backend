@@ -39,6 +39,12 @@ public class DevCbtController {
     private final RoomSetupRepository setups;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private HallComputers computers;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setComputers(HallComputers computers) {
+        this.computers = computers;
+    }
 
     public DevCbtController(FakeExams fake, FeeCheck fees, CbtClock clock, CbtJobs jobs, SemesterDirectory calendar, Slips slips, SlotRepository slots,
                             SittingRepository sittings, CandidateRepository candidates, RoomSetupRepository setups, JdbcTemplate jdbc, TransactionTemplate tx) {
@@ -114,6 +120,21 @@ public class DevCbtController {
         return jobs.runOnce();
     }
 
+    // ---- hall computers
+
+    /**
+     * A setup code for a room by its hall key, without a staff session (dev only: scripts and walkthroughs). The computer still sets
+     * itself up through POST /cbt/hall/computers like any other; the dev master code is never a setup code.
+     */
+    @PostMapping("/rooms/{hallKey}/setup-code")
+    public Map<String, Object> setupCode(@PathVariable String hallKey) {
+        return tx.execute(t -> {
+            RoomSetup rs = setups.byHallKey(hallKey).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_set_up", "No room has that hall key."));
+            HallComputers.Issued i = computers.issue(rs, null, "Dev setup", clock.now());
+            return Map.of("code", i.code(), "display", SlipCodes.showSetup(i.code()), "expiresAt", i.expiresAt());
+        });
+    }
+
     // ---- load test
 
     public record LoadIn(Integer candidates, Integer objective, Integer theory, Integer rooms, Integer durationMinutes) {}
@@ -158,6 +179,7 @@ public class DevCbtController {
             s.setCentreIdList(List.of(centre));
             slots.saveAndFlush(s);
             List<String> keys = new ArrayList<>();
+            List<String> setupCodes = new ArrayList<>();
             List<Sitting> sts = new ArrayList<>();
             int per = (n + roomsN - 1) / roomsN;
             for (int r = 0; r < roomsN; r++) {
@@ -182,8 +204,9 @@ public class DevCbtController {
                 rs.setCentreId(centre);
                 rs.setHallKey(Tokens.random(12));
                 rs.setUpdatedAt(now);
-                setups.save(rs);
+                setups.saveAndFlush(rs);
                 keys.add(rs.getHallKey());
+                setupCodes.add(computers.issue(rs, null, "Load test", now).code());
                 sts.add(st);
             }
             sittings.flush();
@@ -208,10 +231,13 @@ public class DevCbtController {
                 c.setUpdatedAt(now);
                 String code = slips.issue(c, taken);
                 candidates.save(c);
-                creds.add(Map.of("matricNumber", c.getMatricNumber(), "slipCode", SlipCodes.show(code), "hallKey", keys.get(i / per)));
+                creds.add(Map.of("matricNumber", c.getMatricNumber(), "slipCode", SlipCodes.show(code), "hallKey", keys.get(i / per),
+                        "setupCode", setupCodes.get(i / per), "seat", c.getSeat()));
             }
             candidates.flush();
-            return Map.of("slotId", s.getId(), "examId", exam.id(), "hallKeys", keys, "questions", exam.objective() + exam.theory(), "candidates", creds);
+            // each simulated hall computer sets itself up through POST /cbt/hall/computers with its room's setup code (10 minutes)
+            return Map.of("slotId", s.getId(), "examId", exam.id(), "hallKeys", keys, "setupCodes", setupCodes, "questions", exam.objective() + exam.theory(),
+                    "candidates", creds);
         });
     }
 

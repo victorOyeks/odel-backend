@@ -75,6 +75,9 @@ public final class CbtDtos {
     // ---- hall
     public record SignInIn(String hallKey, String matricNumber, String slipCode, String seat, String deviceId) {}
 
+    /** Setting up a hall computer: the room's hall key, the setup code on the console, and (optional) the seat on this computer. */
+    public record EnrolIn(String hallKey, String setupCode, String label) {}
+
     public record ClockView(String status, Instant startedAt, Instant endsAt, String endsAtLabel, long remainingSeconds, int extraMinutes,
                             String pausedReason, String warning) {}
 

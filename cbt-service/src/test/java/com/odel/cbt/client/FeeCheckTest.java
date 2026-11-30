@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 /** E-22: only a PAID fee makes a student eligible; CONFIRMING and no record are not paid; the dev override wins. */
 class FeeCheckTest {
     static CbtProperties props(String fee) {
-        return new CbtProperties("http", null, null, fee, null, 30, 60, 60, 30, 48, true, true);
+        return new CbtProperties("http", null, null, fee, null, 30, 60, 60, 30, 48, true, true, 30, 10);
     }
 
     @Test

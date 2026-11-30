@@ -21,11 +21,11 @@ Ids from another university → `404`.
 
 | Service | Port | Schema | Gateway prefixes |
 |---|---|---|---|
-| `cbt-service` (new) | 9311 | `cbt` | `/api/v1/cbt/**`, `/api/v1/dev/cbt/**` (dev profile only), `/api-docs/cbt` |
+| `cbt-service` (new) | 9311 | `cbt` | `/api/v1/cbt/**`, `/api/v1/dev/cbt/**` (dev profile only), `/api-docs/cbt`; changelog `003-hall-computers.sql` (hall computers and setup codes) |
 | `academic-service` | 9304 | `academic` | centre `runsCbt` switch (changelog `002-centre-runs-cbt.sql`), new internal `GET /internal/academic/cbt/centres` |
 | `identity-service` | 9301 | `identity` | new role `INVIGILATOR` (scope `CENTRE`), givable on People & roles and invitations |
 | `notification-service` | 9303 | `notification` | changelog `013-cbt-templates.sql` |
-| common | | | `Role.INVIGILATOR`; `/api/v1/cbt/hall/**` public and CSRF-exempt (token header) |
+| common | | | `Role.INVIGILATOR`; `/api/v1/cbt/hall/**` public and CSRF-exempt (computer and token headers) |
 
 ## Words
 
@@ -45,6 +45,9 @@ Ids from another university → `404`.
   when the student's slip is printed, so nothing in the database reveals it. Not covered by the dev master code.
 - **Attempt**: a candidate's CBT exam from her first sign-in to submission. Its **receipt code** (`CBT-8Q4K-2219`) is made at the
   first sign-in and kept in the browser with the paper, so it can be shown even when the exam is submitted offline (X-16b).
+- **Hall computer** (owner decision of 30 Nov 2026): a computer set up for one room with a **setup code** from the console. Sign-in,
+  the paper and the sync work only on a set-up computer of the candidate's room; the hall link (a bearer link anyone could copy) is not
+  enough on its own. Set-up belongs to the **room** (`room_setups`), not to a sitting, so every slot and make-up in the room reuses it.
 - **Clock**: the server's. A candidate's exam ends at `room started + duration + room pauses + her extra time + her own pauses`
   ("your time ends with the room": a late sign-in does not get more time).
 
@@ -57,7 +60,7 @@ Ids from another university → `404`.
 | `INVIGILATOR` | the centres of her `INVIGILATOR` roles: the console (start, pause, resume, incidents, extra time, move, end) and the seat list |
 | `ODEL_DIRECTOR`, `MANAGEMENT` | read only: timetable and exam day |
 | `STUDENT` | `/cbt/me/**`: her own timetable and slip |
-| the exam hall (no session) | `/cbt/hall/**`: matric number + slip code, then the attempt token in `X-Cbt-Token` |
+| the exam hall (no session) | `/cbt/hall/**`: a set-up computer (`X-Cbt-Computer`), then matric number + slip code, then the attempt token in `X-Cbt-Token` |
 
 A coordinator or invigilator on another centre → `403 not_your_centre` "This sitting is at Lagos (Ikeja) Study Centre. You can only
 run sittings at your own centre." Read-only staff asking for a change → `403 read_only`.
@@ -188,13 +191,78 @@ No seats given yet → the slip shows "Seat to follow · by Fri 9 Apr" (still do
 ## 5. Exam hall (X-10 … X-16b, E-25 … E-31) — no session
 
 The hall computers open the room's **hall link** `https://<university>/exam-hall?room=<hallKey>` (on the console; the invigilator opens
-it on every computer before the exam, optionally `&seat=A-14`). Calls carry `X-Odel-Host`; after sign-in, `X-Cbt-Token: <token>`.
-No CSRF header is needed (no cookie is used). Times are the server's: every answer carries `serverTime` so the browser keeps an offset.
+it on every computer before the exam, optionally `&seat=A-14`). Calls carry `X-Odel-Host`; every call except `POST /cbt/hall/computers`
+also carries the computer's secret in `X-Cbt-Computer`; after sign-in, `X-Cbt-Token: <token>`. No CSRF header is needed (no cookie is
+used). Times are the server's: every answer carries `serverTime` so the browser keeps an offset.
 
-### `GET /cbt/hall/rooms/{hallKey}` → `{"centre","room","serverTime","sitting":{"id","course","label","status","startsAt","lateUntil"}|null,
-"next":{…}|null,"message":"CSC 201 starts at 9:00 am. Sign-in opens at 8:00 am."}` (`404` unknown key: "This computer is not set up for an exam room. Ask the invigilator.")
+### Hall computers (owner decision of 30 Nov 2026)
+The hall link is visible in the address bar of every hall computer, so it is not a secret. **Sign-in works only on a computer set up for
+that room.** An IP or network check is not used: the hall must keep working offline.
 
-### `POST /cbt/hall/sign-in` `{"hallKey","matricNumber":"WU/ODL/24/0153","slipCode":"K7Q-2MX","seat":"A-14","deviceId":"…"}` (X-10)
+**Setting up a computer.** On the console the invigilator (or the centre's coordinator, or the ODeL admin) presses "Set up a computer"
+(section 6): a **setup code** of 6 characters from the slip-code alphabet (`23456789ABCDEFGHJKMNPQRSTUVWXYZ`: no 0/O, 1/I/L), shown
+`K7Q 2MX` (a space, where a slip code has a dash, so the two are not mixed up), large enough to read from the back of the room. It
+**works for 10 minutes** (`ODEL_CBT_SETUP_CODE_MINUTES`) on **any number of computers**; each press gives a new code (earlier ones keep
+working until they run out). Only a keyed hash (HMAC-SHA256 with the slip key, its own purpose prefix) is stored. On a hall computer
+with no set-up the hall link shows "This computer is not set up for this room. Ask the invigilator to set it up." and a box for the
+setup code (and, optionally, the seat on that computer). Setting up needs the internet (the screen says so); no staff sign-in is needed
+on the hall computer. The server gives the computer a **long random secret** (32 random bytes, base64url) that the browser keeps
+(localStorage) and sends as `X-Cbt-Computer`; the server keeps only its SHA-256.
+
+**How long.** A set-up computer stays set up for **30 days** (`ODEL_CBT_COMPUTER_DAYS`) from the time it was set up: long enough for a
+semester's exam period and its make-ups, short enough that a copied secret does not last. Typing a new setup code on the same computer
+renews it (same computer, new secret, 30 days again; the old secret stops). A run-out set-up refuses **new sign-ins** only
+(`computer_expired`); a candidate already writing on that computer carries on (paper and sync do not check the 30 days), so it can never
+cut an exam short. The console shows "Runs out Sat 30 Dec" and flags computers that run out within 3 days.
+
+**Removing.** The invigilator can remove a computer on the console: its secret stops at once (sign-in, paper and sync refuse it). A
+candidate writing on it is stopped like a move: her token stops (`401 computer_removed` on her next sync), her clock pauses until she signs
+in on another set-up computer, and an incident is logged. Answers not yet sent from the removed computer are **not** accepted (the point
+of removing a computer is that it may be misused); what reached the server comes back at her next sign-in.
+
+**Offline.** A computer set up earlier keeps working with no internet: the secret is in the browser, and the hall's offline rules below
+are unchanged (sign-in again on this computer offline, answers kept in the outbox and sent when back with the header).
+
+**Moves.** Moving a candidate to another seat or room still works (section 6); she signs in at the new seat, which must be a set-up
+computer of that room.
+
+**Dev.** The dev master code `159753` is **not** a setup code (exam credentials are excluded from it, like slip codes): it contains a 1,
+which no setup code has, and setup codes are never checked against it. `POST /dev/cbt/rooms/{hallKey}/setup-code` and the load-test
+setup (section 8) give codes without a staff session; the computers still set themselves up through `POST /cbt/hall/computers`.
+
+### `POST /cbt/hall/computers` `{"hallKey","setupCode":"K7Q 2MX","label":"A-14"}` (no `X-Cbt-Computer` needed; send it to renew)
+→ `201`
+```json
+{"computerSecret":"…43 characters…","computer":Computer,"centre":"Akure Study Centre","room":"Room 1","renewed":false,
+ "message":"This computer is set up for Akure Study Centre · Room 1 (A-14) until Wed 12 May. It keeps working when the internet drops."}
+```
+`setupCode`: case, spaces and dashes are ignored. `label` (optional): the seat on this computer (`a14` → `A-14`) or a short name (at
+most 20 letters, digits, spaces, `.`, `-`, `/`); sign-in uses it as the seat when the hall link has no `&seat=`. With a valid
+`X-Cbt-Computer` of the same room the computer is renewed (same id; the label is kept unless a new one is given). The secret is in this
+answer only. Errors:
+- `404 not_set_up` (unknown hall key) "This computer is not set up for an exam room. Ask the invigilator."
+- `400 invalid` with `fields.setupCode` "Type the 6-character setup code on the invigilator's screen." / `fields.label`.
+- `401 wrong_setup_code` "That setup code is not right. Check it on the invigilator's screen and type it again."
+- `401 setup_code_expired` "That setup code has run out (a code works for 10 minutes). Ask the invigilator for a new code."
+- `429 too_many_tries` (10 wrong codes for the room in 10 minutes) "Too many wrong setup codes for this room. Wait 10 minutes, then type a new code from the invigilator's screen."
+
+**Computer** `{"id","label":"A-14"|null,"enrolledAt","enrolledLabel":"Mon 12 Apr · 7:41 am","expiresAt","expiresLabel":"Wed 12 May","expired":false,
+"expiringSoon":false,"lastSeenAt","lastSeenLabel":"4 s ago"|"Not used yet"}`.
+
+**A computer that is not set up** (every call below that needs `X-Cbt-Computer`): `403` with `room` `{"centre","room"}` (so the screen can
+name the room) and one of:
+- `computer_not_set_up` (no header, or a secret the server does not know) "This computer is not set up for this room. Ask the invigilator to set it up."
+- `computer_removed` "The invigilator removed this computer from the room. Ask the invigilator which computer to use: your saved answers carry on there."
+- `computer_other_room` "This computer is set up for another exam room. Ask the invigilator to set it up for this room, or open the other room's hall link."
+- `computer_expired` (sign-in and the room only) "This computer's set-up ran out on Wed 12 May. Ask the invigilator for a setup code to set it up again (it takes a minute)."
+
+The computer is checked **before** the matric number and slip code, so slip codes cannot be tried from a computer that is not set up, and
+those refusals do not count as wrong tries.
+
+### `GET /cbt/hall/rooms/{hallKey}` (`X-Cbt-Computer`) → `{"centre","room","serverTime","computer":Computer,"sitting":{"id","course","label","status","startsAt","lateUntil"}|null,
+"next":{…}|null,"message":"CSC 201 starts at 9:00 am. Sign-in opens at 8:00 am."}` (`404` unknown key: "This computer is not set up for an exam room. Ask the invigilator."; `403` as above)
+
+### `POST /cbt/hall/sign-in` (`X-Cbt-Computer`) `{"hallKey","matricNumber":"WU/ODL/24/0153","slipCode":"K7Q-2MX","seat":"A-14","deviceId":"…"}` (X-10)
 → `200`
 ```json
 {"token":"…","attemptId","candidate":{"fullName":"Adeola Okafor","matricNumber","seat":"A-14","photoUrl":null},
@@ -228,6 +296,8 @@ and revokes the old one; `resumed:true`. **Clock after a power cut (owner decisi
 the time since the server last heard from her is given back (`pausedSecondsCredited`, at most `ODEL_CBT_MAX_AUTO_PAUSE_MINUTES`, 30, per
 exam; more needs extra time from the invigilator). A browser that only lost the internet keeps running: she keeps writing and her clock
 keeps running, so nothing is credited. A candidate moved by the invigilator is paused from the move until she signs in at the new seat.
+Only on a set-up computer of the hall key's room, not run out (`403 computer_…` above; the room key alone is refused). `seat` defaults to
+the computer's label. The attempt remembers the computer (a removed computer stops her there).
 Errors (all `4xx` with plain words):
 - `wrong_details` (`401`) "That matric number and slip code do not match. Check your slip, or ask the invigilator." — 5 tries per
   matric number per 15 minutes, then `429 too_many_tries` "Too many tries. Ask the invigilator to help you sign in."
@@ -239,12 +309,12 @@ Errors (all `4xx` with plain words):
 - `already_submitted` (`409`) "You have already submitted CSC 201. Your receipt is CBT-8Q4K-2219."
 - `session_ended` (`409`) "This exam has ended."
 
-### `GET /cbt/hall/paper` → the candidate's paper (once per attempt from exam-service, then the same copy every time)
+### `GET /cbt/hall/paper` (`X-Cbt-Computer`, `X-Cbt-Token`) → the candidate's paper (once per attempt from exam-service, then the same copy every time)
 `{"attemptId","paperId","version","checksum","paper":{…as exam-service gives it, no answers…},"receiptCode","clock":Clock}`.
 Allowed from sign-in (before the start, so it is cached first). The browser shows questions only once `clock.status` is `RUNNING`.
 exam-service unreachable → `503 paper_unavailable` "The exam paper could not be fetched. Ask the invigilator; try again in a minute."
 
-### `POST /cbt/hall/sync` (every answer change, and every 10 s as a heartbeat)
+### `POST /cbt/hall/sync` (`X-Cbt-Computer`, `X-Cbt-Token`; every answer change, and every 10 s as a heartbeat)
 ```json
 {"events":[{"seq":17,"questionId":"q-…","answer":{"optionIds":["o3"]},"at":"…server-adjusted instant…"}],
  "lastSeq":19,"final":false,"finalSeq":null,"offlineSince":null}
@@ -265,7 +335,8 @@ with `"flag":null`) is an answer change. Rules:
 - After time is up the browser submits by itself (online or offline, E-28); offline it keeps the final batch and posts it when back.
 → `{"acked":[17,18,19],"ackedThrough":19,"missing":[],"serverTime","clock":Clock,"state":"WRITING","submitted":false,
 "receiptCode","message":null}`. A revoked token (moved, signed in elsewhere) → `401 token_revoked` "You signed in on another computer.
-Continue there, or sign in again here." Unknown token → `401 signed_out`. An event the server refuses is listed in `rejected:[{"seq","reason"}]` and the rest are stored:
+Continue there, or sign in again here." Her computer removed on the console → `401 computer_removed` (with the message above). A
+computer that is not set up for her room → `403 computer_…`. Unknown token → `401 signed_out`. An event the server refuses is listed in `rejected:[{"seq","reason"}]` and the rest are stored:
 `not_on_paper`, `answer_too_long` (over 20,000 characters: the browser should stop the typing first), `not_started` (before the
 invigilator starts), `after_time` (time-stamped after her end + 60 s), `submitted` (after the final seq), `bad_question`, `bad_seq`. A
 refused seq still counts as received (it is kept with its reason), so the run 1…n is never held up by it; the browser drops refused
@@ -276,7 +347,7 @@ events from its outbox like acknowledged ones.
 "pausedReason":"Power cut · the clock is paused for the whole room","warning":"FIVE_MINUTES"|null}` — `WAITING` before the invigilator
 starts; `FIVE_MINUTES` in the last five minutes (E-27); `ENDED` when time is up.
 
-### `GET /cbt/hall/receipt` → `{"receiptCode","submittedAt","submittedLabel","answered":40,"questions":42,"emailed":true,"syncedLate":false}` (X-16).
+### `GET /cbt/hall/receipt` (`X-Cbt-Token`) → `{"receiptCode","submittedAt","submittedLabel","answered":40,"questions":42,"emailed":true,"syncedLate":false}` (X-16).
 
 **Late syncs (X-16b, CO-06b).** When time is up or the room is ended and a candidate's browser has not been heard from for 60 s (or
 has events the server has not received), the attempt waits (`AWAITING_SYNC`) instead of being handed for marking. Her final batch is
@@ -292,7 +363,7 @@ submission.
 ### `GET /cbt/console/sittings?date=&centreId=` → the sittings of the day at my centres `{"items":[{"id","slot","centre","room","status","expected","signedIn"}]}`.
 ### `GET /cbt/console/sittings/{id}` (CO-04, CO-05)
 ```json
-{"id","slot":Slot,"centre","room","status","hallLink":"/exam-hall?room=…","invigilators":[…],"clock":Clock,"lateUntilLabel":"9:30 am",
+{"id","slot":Slot,"centre","room","status","hallLink":"/exam-hall?room=…","computers":{"count":18,"label":"18 computers set up"},"invigilators":[…],"clock":Clock,"lateUntilLabel":"9:30 am",
  "tiles":{"expected":34,"signedIn":31,"writing":28,"offline":2,"paused":0,"submitted":1,"absent":0,"notStarted":3,"awaitingSync":0},
  "seats":[{"seat":"A-14","candidateId","fullName","matricNumber","state":"WRITING","answered":18,"questions":42,"lastSeenLabel":"4 s ago",
            "remainingSeconds":4380,"extraMinutes":0,"note":null}],
@@ -300,13 +371,29 @@ submission.
  "startWarning":"3 not here. They can sign in until 9:30 am."}
 ```
 A seat is `OFFLINE` when a writing candidate has not been heard from for 60 s.
+`computers.count`: the room's set-up computers that have not run out ("No computers set up yet", "1 computer set up").
+
+### Hall computers on the console (the sitting's room; every sitting in the room shares them)
+- `GET /cbt/console/sittings/{id}/computers` (anyone who may read the console) → `{"room":{"id","name"},"centre","count":18,"label":"18 computers set up",
+  "items":[Computer + "candidate":{"id","fullName","seat"}|null],"setupCodeMinutes":10,"computerDays":30,"canEdit":true}`. Items by label
+  (unlabelled last), run-out ones included (`expired:true`, not counted); `candidate`: who is writing on it now.
+- `POST /cbt/console/sittings/{id}/setup-code` (`CONSOLE`: invigilator, the centre's coordinator, ODeL admin; any status of the sitting)
+  → `201 {"code":"K7Q2MX","display":"K7Q 2MX","expiresAt","expiresLabel":"9:12 am","validMinutes":10,"serverTime","room":"Room 1","hallLink",
+  "message":"Open the hall link on each computer in Room 1 and type this code. It works on any number of computers until 9:12 am."}`.
+  The exam officer and other read-only staff → `403 read_only`.
+- `POST /cbt/console/sittings/{id}/computers/{computerId}/remove` `{"reason":"Screen flickering"}` (reason optional; `CONSOLE`) → the list
+  with `message` "Computer A-15 removed. It can no longer be used for exams in this room." or "Computer A-15 removed. Tunde Ajayi was writing
+  there: the clock is paused until Tunde signs in on another set-up computer. Answers not yet sent from it are not accepted." A
+  computer of another room → `404 not_found` "That computer is not set up for this room. Refresh the list."; removing twice → the list,
+  "… was already removed."
+
 ### `POST /cbt/console/sittings/{id}/start` `{"confirm":true}` → the console. Without `confirm` while candidates are missing → `409 confirm_start`
 with `startWarning`. From 30 minutes before the start time. Late sign-in closes `ODEL_CBT_LATE_MINUTES` (30) after the start.
 ### `POST /cbt/console/sittings/{id}/pause` `{"reason":"Power cut"}` · `POST …/resume` → the console (whole room; every clock stops).
 ### `POST /cbt/console/sittings/{id}/extra-time` `{"minutes":15,"reason":"Power cut 9:47 – 9:56"}` → `message` "15 minutes added · 33 candidates told".
 ### `POST /cbt/console/candidates/{id}/extra-time` `{"minutes":15,"reason"}` (E-31) → the seat.
 ### `POST /cbt/console/candidates/{id}/move` `{"seat":"A-36","note":"Computer froze"}` (CO-05e, E-30) → the seat; her clock pauses
-until she signs in at A-36; her old token stops; an incident is logged. The seat must be free and working, at the same centre (another
+until she signs in at A-36 (on a set-up computer of that room); her old token stops; an incident is logged. The seat must be free and working, at the same centre (another
 room's sitting of the same slot is fine).
 ### `POST /cbt/console/candidates/{id}/end` `{"reason"}` → submits her exam as it is.
 ### `POST /cbt/console/sittings/{id}/incidents` `{"kind":"POWER_CUT|COMPUTER_FAULT|LATE_ARRIVAL|MALPRACTICE|ILLNESS|OTHER","seat","candidateId","note","pauseRoom":false}` → Incident `{"id","kind","label","seat","candidate","note","at","atLabel","byName"}`.
@@ -351,7 +438,8 @@ The exam officer may open any console read-only (XO-10b).
 | `PUT /dev/cbt/fee-status` `{"studentId","semesterId","status":"PAID|NOT_PAID"}` · `DELETE` same body | overrides the fee answer for one student |
 | `GET /dev/cbt/clock` · `PUT {"at"}` / `{"advanceMinutes"}` · `DELETE` | cbt-service's own clock |
 | `POST /dev/cbt/jobs/run` | time-up, auto-end, late-sync expiry and the hand-over now |
-| `POST /dev/cbt/load/setup` `{"candidates":500,"objective":40,"theory":2,"rooms":1}` | a slot with stand-in candidates already seated and started; returns `{"hallKeys","slotId","candidates":[{"matricNumber","slipCode"}]}` (load test only) |
+| `POST /dev/cbt/load/setup` `{"candidates":500,"objective":40,"theory":2,"rooms":1}` | a slot with stand-in candidates already seated and started, and a setup code per room; returns `{"hallKeys","setupCodes","slotId","candidates":[{"matricNumber","slipCode","hallKey","setupCode","seat"}]}` (load test only: each simulated computer sets itself up with `POST /cbt/hall/computers`) |
+| `POST /dev/cbt/rooms/{hallKey}/setup-code` | `{"code","display","expiresAt"}`: a setup code for the room without a staff session (scripts and walkthroughs); never the dev master code |
 | `GET /dev/cbt/load/check?slotId=` | `{"attempts","answers","events","duplicateAnswers":0,"submitted","awaitingSync"}` |
 
 ## 9. Internal (`/internal/**`, `X-Internal-Key`)
@@ -389,7 +477,8 @@ registration `GET /internal/registration/courses/{courseId}/students?semesterId=
 `CBT_SLOT_CREATED`, `CBT_SLOT_MOVED`, `CBT_SLOT_CANCELLED`, `CBT_SLOT_PUBLISHED`, `CBT_SEATS_ALLOCATED`, `CBT_SEATS_CONFIRMED`, `CBT_SEAT_CHANGED`,
 `CBT_SEATS_OUT_OF_ORDER`, `CBT_INVIGILATORS_SET`, `CBT_SESSION_STARTED`, `CBT_SESSION_PAUSED`, `CBT_SESSION_RESUMED`, `CBT_SESSION_ENDED`,
 `CBT_EXTRA_TIME`, `CBT_CANDIDATE_MOVED`, `CBT_CANDIDATE_ENDED`, `CBT_INCIDENT`, `CBT_ABSENCE_SET`, `CBT_REBOOKED`, `CBT_ATTENDANCE_SET`,
-`CBT_SIGN_IN` (the candidate, at the seat), `CBT_SUBMITTED`.
+`CBT_SIGN_IN` (the candidate, at the seat), `CBT_SUBMITTED`, `CBT_COMPUTER_CODE` (a setup code shown on the console),
+`CBT_COMPUTER_SET_UP` (a hall computer set up or renewed; the actor is the staff member whose code was used), `CBT_COMPUTER_REMOVED`.
 
 ## Environment
 
@@ -405,4 +494,6 @@ registration `GET /internal/registration/courses/{courseId}/students?semesterId=
 | `ODEL_CBT_SYNC_GRACE_HOURS` | `48` | late final batches accepted |
 | `ODEL_CBT_FEE_CHECK` | `http` | `stub`: every student paid |
 | `ODEL_CBT_JOBS` | `true` | time-up, auto-end, hand-over |
+| `ODEL_CBT_COMPUTER_DAYS` | `30` | a set-up hall computer stays set up this long (a new code renews it) |
+| `ODEL_CBT_SETUP_CODE_MINUTES` | `10` | a setup code works this long, on any number of computers |
 | `ODEL_REGISTRATION_URL`, `ODEL_PAYMENTS_URL` | `http://127.0.0.1:9307`, `…:9306` | |

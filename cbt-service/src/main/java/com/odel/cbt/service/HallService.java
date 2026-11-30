@@ -56,10 +56,12 @@ public class HallService {
     private final ObjectMapper json;
     private final CbtClock clock;
     private final CbtProperties props;
+    private final HallComputers computers;
 
-    public HallService(RoomSetupRepository setups, SittingRepository sittings, SlotRepository slots, CandidateRepository candidates,
+    public HallService(HallComputers computers, RoomSetupRepository setups, SittingRepository sittings, SlotRepository slots, CandidateRepository candidates,
                        AttemptRepository attempts, Slips slips, FeeCheck fees, ExamClient exams, Submitter submitter, AuditService audit,
                        StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx, ObjectMapper json, CbtClock clock, CbtProperties props) {
+        this.computers = computers;
         this.setups = setups;
         this.sittings = sittings;
         this.slots = slots;
@@ -109,13 +111,16 @@ public class HallService {
         return all.stream().max(Comparator.comparing(c -> c.slot().getStartsAt()));
     }
 
-    public Map<String, Object> room(String key) {
+    /** The room a set-up hall computer is in (403 with the room's names when this computer is not set up for it). */
+    public Map<String, Object> room(String key, String computerSecret) {
         Instant now = clock.now();
         return tx.execute(t -> {
             RoomSetup r = hall(key);
+            HallComputer pc = computers.require(computerSecret, r.getRoomId(), now, true);
             Optional<Current> cur = current(r.getRoomId(), now);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("serverTime", now);
+            m.put("computer", computers.view(pc, now));
             if (cur.isEmpty()) {
                 m.put("sitting", null);
                 m.put("message", "No exam is booked in this room.");
@@ -147,7 +152,9 @@ public class HallService {
 
     public record SignedIn(Map<String, Object> body) {}
 
-    public Map<String, Object> signIn(SignInIn in) {
+    public Map<String, Object> signIn(SignInIn in, String computerSecret) {
+        // only on a computer set up for this room (checked before the slip code, so slip codes cannot be tried from anywhere else)
+        tx.executeWithoutResult(st -> computers.require(computerSecret, hall(in == null ? null : in.hallKey()).getRoomId(), clock.now(), true));
         String matric = in.matricNumber() == null ? "" : in.matricNumber().trim().toUpperCase(Locale.ROOT);
         if (matric.isEmpty() || in.slipCode() == null || in.slipCode().isBlank()) throw ApiException.fields(HttpStatus.BAD_REQUEST, "invalid",
                 "Enter your matric number and slip code.", Map.of("matricNumber", "Enter your matric number.", "slipCode", "Enter the slip code from your exam slip."));
@@ -156,7 +163,7 @@ public class HallService {
         if (t != null && Integer.parseInt(t) >= SIGN_IN_TRIES) throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "too_many_tries",
                 "Too many tries. Ask the invigilator to help you sign in.");
         Instant now = clock.now();
-        Map<String, Object> out = tx.execute(st -> signInTx(in, matric, now));
+        Map<String, Object> out = tx.execute(st -> signInTx(in, matric, now, computerSecret));
         if (out == null) {
             Long n = redis.opsForValue().increment(triesKey);
             if (n != null && n == 1) redis.expire(triesKey, Duration.ofMinutes(15));
@@ -167,8 +174,9 @@ public class HallService {
     }
 
     /** Null when the matric number and slip code do not match any booking (counted as a wrong try). */
-    Map<String, Object> signInTx(SignInIn in, String matric, Instant now) {
+    Map<String, Object> signInTx(SignInIn in, String matric, Instant now, String computerSecret) {
         RoomSetup hall = hall(in.hallKey());
+        HallComputer pc = computers.require(computerSecret, hall.getRoomId(), now, true);
         Candidate c = null;
         for (Candidate x : candidates.bookedByMatric(matric)) {
             if (slips.matches(x, in.slipCode())) {
@@ -251,6 +259,7 @@ public class HallService {
         }
         a.setTokenHash(hash);
         a.setTokenIssuedAt(now);
+        a.setComputerId(pc.getId());
         a.setDeviceId(in.deviceId() == null ? null : in.deviceId().length() > 100 ? in.deviceId().substring(0, 100) : in.deviceId());
         a.setLastContactAt(now);
         a.setUpdatedAt(now);
@@ -258,10 +267,10 @@ public class HallService {
         c.setUpdatedAt(now);
         audit.record(new AuditService.Entry(TenantContext.require(), new AuditService.Actor(c.getUserId(), TenantContext.require(), c.getFullName(), "STUDENT"),
                 "CBT_SIGN_IN", "CBT", a.getId(), c.getFullName() + " (" + c.getMatricNumber() + ") " + (resumed ? "signed in again" : "signed in") + " at "
-                + st.getCentreName() + " · " + st.getRoomName() + " · " + c.getSeat() + " for " + s.getCourseCode()
+                + st.getCentreName() + " · " + st.getRoomName() + " · " + c.getSeat() + (pc.getLabel() == null ? "" : " (computer " + pc.getLabel() + ")") + " for " + s.getCourseCode()
                 + (credited > 0 ? " · " + credited + " s given back" : ""), null, null));
 
-        String seat = SeatLabels.normalise(in.seat());
+        String seat = SeatLabels.normalise(in.seat() != null && !in.seat().isBlank() ? in.seat() : pc.getLabel());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("token", token);
         out.put("attemptId", a.getId());
@@ -329,7 +338,10 @@ public class HallService {
         String hash = Tokens.sha256(token.trim());
         Optional<Attempt> a = lock ? attempts.lockByToken(hash) : attempts.byToken(hash);
         if (a.isPresent()) return a.get();
-        if (Boolean.TRUE.equals(redis.hasKey("cbt:revoked:" + hash))) throw new ApiException(HttpStatus.UNAUTHORIZED, "token_revoked",
+        String revoked = redis.opsForValue().get("cbt:revoked:" + hash);
+        if (revoked != null && revoked.startsWith("removed:")) throw new ApiException(HttpStatus.UNAUTHORIZED, "computer_removed",
+                "The invigilator removed this computer from the room. Ask the invigilator which computer to use and sign in there: your saved answers carry on.");
+        if (revoked != null) throw new ApiException(HttpStatus.UNAUTHORIZED, "token_revoked",
                 "You signed in on another computer, or the invigilator moved you. Continue there, or sign in again here.");
         throw new ApiException(HttpStatus.UNAUTHORIZED, "signed_out", "Sign in with your matric number and slip code.");
     }
@@ -370,9 +382,13 @@ public class HallService {
 
     // ------------------------------------------------------------------ the paper
 
-    public Map<String, Object> paper(String token) {
+    public Map<String, Object> paper(String token, String computerSecret) {
         Instant now = clock.now();
-        Attempt a = tx.execute(t -> byToken(token, false));
+        Attempt a = tx.execute(t -> {
+            Attempt x = byToken(token, false);
+            computers.require(computerSecret, sittings.findInTenant(x.getSittingId()).orElseThrow().getRoomId(), now, false);
+            return x;
+        });
         if (a.getPaperJson() == null) {
             // a make-up (an earlier attempt at this exam) gets a fresh draw
             Integer earlier = jdbc.queryForObject("select count(*) from attempts where exam_id = ? and student_id = ? and id <> ? and created_at < ?",
@@ -467,15 +483,17 @@ public class HallService {
 
     // ------------------------------------------------------------------ the answer sync
 
-    public SyncOut sync(String token, SyncIn in) {
+    public SyncOut sync(String token, String computerSecret, SyncIn in) {
         Instant now = clock.now();
-        return tx.execute(t -> syncTx(token, in == null ? new SyncIn(List.of(), null, false, null, null) : in, now));
+        return tx.execute(t -> syncTx(token, computerSecret, in == null ? new SyncIn(List.of(), null, false, null, null) : in, now));
     }
 
-    SyncOut syncTx(String token, SyncIn in, Instant now) {
+    SyncOut syncTx(String token, String computerSecret, SyncIn in, Instant now) {
         Attempt a = byToken(token, true);
         Candidate c = candidates.findInTenant(a.getCandidateId()).orElseThrow();
         Sitting st = sittings.findInTenant(a.getSittingId()).orElseThrow();
+        // the answers come only from a set-up computer of her room (a run-out set-up does not stop an exam already being written)
+        computers.require(computerSecret, st.getRoomId(), now, false);
         UUID tenant = TenantContext.require();
         a.setLastContactAt(now);
         if (in.lastSeq() != null && in.lastSeq() > a.getClientLastSeq()) a.setClientLastSeq(in.lastSeq());

@@ -53,6 +53,23 @@ public final class SlipCodes {
         return HexFormat.of().formatHex(hmac("hash|" + slotId + "|" + code));
     }
 
+    /** A hall setup code as stored: a keyed hash within its room (a different purpose from slip codes, so the two never match). */
+    public String setupHash(UUID roomId, String code) {
+        return HexFormat.of().formatHex(hmac("setup|" + roomId + "|" + code));
+    }
+
+    /** A new random hall setup code (no dash): six characters from {@link #ALPHABET}. */
+    public static String randomSetupCode(java.util.Random random) {
+        StringBuilder sb = new StringBuilder(6);
+        for (int i = 0; i < 6; i++) sb.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+        return sb.toString();
+    }
+
+    /** "K7Q2MX" → "K7Q 2MX": a setup code is shown with a space, a slip code with a dash, so the two are not mixed up. */
+    public static String showSetup(String code) {
+        return code == null || code.length() != 6 ? code : code.substring(0, 3) + " " + code.substring(3);
+    }
+
     private byte[] hmac(String s) {
         try {
             Mac m = Mac.getInstance("HmacSHA256");
