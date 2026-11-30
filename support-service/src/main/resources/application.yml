@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: support-service
+  config:
+    import: classpath:odel-common.yml
+  datasource:
+    # One Postgres database; this service owns schema "support". "app" holds the shared audit log.
+    url: jdbc:postgresql://${ODEL_DB_HOST:localhost}:${ODEL_DB_PORT:5440}/${ODEL_DB_NAME:odel}?currentSchema=support,app&reWriteBatchedInserts=true
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    default-schema: support
+  jpa:
+    properties:
+      hibernate.default_schema: support
+
+server:
+  port: ${SUPPORT_PORT:9317}
+
+springdoc:
+  api-docs:
+    path: /api-docs/support
+  swagger-ui:
+    enabled: false   # one Swagger UI for every service, on the api-gateway
+
+odel:
+  support:
+    registration-url: ${ODEL_REGISTRATION_URL:http://127.0.0.1:9307}
+    # reporting-service owns activity (inactive after 14 days); unreachable = activity shown as not ready.
+    reporting-url: ${ODEL_REPORTING_URL:http://127.0.0.1:9314}
+    # centre-service sends the facilitator's messages (one place for messages and their delivery).
+    centre-url: ${ODEL_CENTRE_URL:http://127.0.0.1:9313}
+    sla-hours: ${ODEL_SUPPORT_SLA_HOURS:48}
+    remind-hours: ${ODEL_SUPPORT_REMIND_HOURS:6}
+    reopen-days: ${ODEL_SUPPORT_REOPEN_DAYS:7}
+    job-interval: ${ODEL_SUPPORT_JOB_INTERVAL:PT5M}
+    dev-endpoints: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+odel:
+  support:
+    dev-endpoints: true
