@@ -96,15 +96,17 @@ university `computedAt` is absent and the numbers are empty (`state:"NO_DATA"`).
    "feePaid":{"value":389,"percent":94,"other":23,"otherLabel":"23 not paid","open":{"list":"students","query":{"centreId":"…","fee":"PAID"}},
               "openOther":{"list":"students","query":{"centreId":"…","fee":"NOT_PAID"}}},
    "registered":{"value":371,"percent":90,"other":41,"otherLabel":"41 not registered","open":{…"registered":"true"},"openOther":{…"registered":"false"}},
-   "activeThisWeek":{"percent":71,"change":-4,"changeLabel":"-4 pts on last week","open":{…"active":"true"}}},
+   "activeThisWeek":{"percent":71,"change":-4,"changeLabel":"-4 pts on last week","open":{…"active":"true"},"openOther":{…"active":"false"}}},
  "inactive":{"value":37,"days":14,"label":"37 inactive students","hint":"No activity for 14 days","open":{"list":"students","query":{"centreId":"…","inactive":"true"}}},
- "liveClassesThisWeek":[{"classId","courseCode":"CSC 201","startsAt","label":"6:00 pm Thu","students":34}],
+ "liveClassesThisWeek":[{"classId","courseId","courseCode":"CSC 201","startsAt","label":"6:00 pm Thu","students":34}],
  "newSession":{"imported":0,"registrationOpensOn":"2027-09-27","registrationClosesOn":"2027-10-16","rooms":3,"computers":70}|null,
  "computedAt":"…"}
 ```
 - `state:"NO_DATA"` (CD-01b): no student at the centre yet, or no refresh yet. Cards show 0 and `newSession` carries the checklist facts
   (registration window of the current semester from academic-service; rooms and computers from the centre's CBT rooms).
 - Tutorials, approvals, help requests and out-of-service computers on CD-01 come from centre-service / registration / cbt (not here).
+- The director, admin and management may open any centre's CD-01 with `centreId` (required for them: `400 invalid` "Choose a centre.").
+  A centre of another university → `404`.
 
 ## 2. Students list (every "open" with `list:"students"`; DR-02c; the read-only twin of CD-02)
 
@@ -129,32 +131,34 @@ Empty: `items:[]`, `total:0`, `empty:"No students match. Clear a filter or searc
  "cards":{"students":{"value":3512,"change":9,"changeLabel":"+9% on last session","open":{"list":"centres","query":{"sort":"students"}}},
           "feePaid":{"value":3301,"percent":94,"other":211,"otherLabel":"211 not paid","open":{"list":"centres","query":{"sort":"feePaid"}}},
           "weeklyActive":{"percent":71,"change":-3,"changeLabel":"-3 pts on last week","open":{"list":"centres","query":{"sort":"weeklyActive"}}},
-          "resultsWaiting":{"value":2,"unit":"faculties","label":"2 faculties","hint":"faculty boards · 2025/26","semesterLabel":"2025/2026 · 2nd semester"}},
+          "resultsWaiting":{"value":2,"unit":"faculties","label":"2 faculties","hint":"in the approval chain","other":12,"otherLabel":"12 courses in the approval chain",
+                            "semesterLabel":"2025/2026 · 2nd semester"}},
  "activeByCentre":{"items":[{"centreId","name":"Port Harcourt","percent":48}],"label":"Week 5 · lowest 6 of 28","open":{"list":"centres","query":{"sort":"weeklyActive"}}},
  "trend":{"points":[{"week":1,"percent":58},…],"weeks":12},
  "readiness":{"total":194,"contentThisWeek":176,"liveThisWeek":151,"noContent2Weeks":9,
               "open":{"list":"courses","query":{"filter":"…"}}  (one per row: CONTENT_THIS_WEEK, LIVE_THIS_WEEK, NO_CONTENT)},
  "resultsChain":{"semesterLabel":"2025/2026 · 2nd semester","steps":[{"kind":"LECTURER","label":"With lecturers","count":12,"unit":"courses"},
                  {"kind":"HOD","label":"With HODs","count":38,"unit":"courses"},{"kind":"FACULTY_BOARD","label":"With faculty boards","count":2,"unit":"faculties"},
-                 {"kind":"DIRECTOR","label":"Waiting for you","count":2,"unit":"courses"},{"kind":"SENATE",…}]},
+                 {"kind":"DIRECTOR","label":"With the ODeL director","count":2,"unit":"courses"},{"kind":"SENATE","label":"With Senate",…}]},
  "passRateLowest":{"items":[{"centreId","name","passRate":61}],"open":{"list":"centres","query":{"sort":"passRate"}}},
- "newSession":{"items":[{"centreId","name","imported":430,"paid":0,"registered":0}],"registrationClosesOn":"…"}|null,
+ "newSession":{"items":[{"centreId","name","imported":430,"paid":0,"registered":0}],"registrationOpensOn":"…","registrationClosesOn":"…"}|null,
  "computedAt":"…"}
 ```
-`resultsChain` and `resultsWaiting` link to D6 (RS-13 / RS-15), not to a list here.
+`resultsChain` and `resultsWaiting` link to D6 (RS-13 / RS-15), not to a list here; the web shows the `DIRECTOR` row as "Waiting for you"
+to the director. `newSession` is present while nobody has registered this semester (DR-01b).
 
 ### `GET /reporting/centres?sort=students|name|feePaid|weeklyActive|passRate|computers&dir=asc|desc&status=NEEDS_ATTENTION&q=&page=&size=` (DR-06, DR-06b, MG-03)
 ```json
 {"items":[{"id","code","name":"Akure","coordinator":{"id","name":"Mrs Bisi Ade"}|null,"coordinatorLabel":"Mrs Bisi Ade|No coordinator",
            "students":412,"registered":371,"feePaid":389,"feePaidPercent":94,"weeklyActivePercent":71,"inactive":37,
-           "computers":70,"passRate":78|null,"status":"HEALTHY|LOW_ACTIVITY|NEEDS_A_CALL|NO_DATA","statusLabel":"Healthy","needsAttention":false}],
+           "computers":70,"rooms":3,"passRate":78|null,"status":"HEALTHY|LOW_ACTIVITY|NEEDS_A_CALL|NO_DATA","statusLabel":"Healthy","needsAttention":false}],
  "counts":{"all":28,"needsAttention":4},"page","size","total","computedAt"}
 ```
 Default sort: `students` descending; `weeklyActive` and `passRate` default ascending (lowest first). A coordinator gets her centres only.
 Working computers (out of service) belong to cbt / centre-service; `computers` is the rooms' total.
 
 ### `GET /reporting/centres/{centreId}` (DR-02 overview)
-`{"centre":{…row as above},"cards":{"students","feePaid","weeklyActive","passRate":{"value":61,"programme":74}},"trend":{"centre":[{"week","percent"}],
+`{"centre":{…row as above},"cards":{"students","feePaid","weeklyActive":{"percent":48,"programme":71,…},"inactive","passRate":{"value":61,"programme":74,"semesterLabel"}},"trend":{"centre":[{"week","percent"}],
 "all":[{"week","percent"}]},"computedAt"}`. A coordinator may open her own centre.
 
 ### `GET /reporting/centres/{centreId}/courses?q=&page=&size=` (DR-02b)
@@ -167,7 +171,7 @@ Working computers (out of service) belong to cbt / centre-service; `computers` i
            "lastContent":{"week":3,"opensOn":"2027-01-25","label":"Week 3 · 25 Jan"}|null,"contentThisWeek":false,"noContent2Weeks":true,
            "liveHeld":1,"liveWeeks":5,"liveLabel":"1 of 5","liveThisWeek":false,"students":612,
            "results":{"status":"SUBMITTED","step":"HOD","label":"With the HOD"}|null,"messageTo":"LECTURER|HOD"}],
- "counts":{"all":194,"noContent":9,"noLiveThisWeek":43,"resultsPending":12,"noLecturer":3},"resultsSemesterLabel":"2025/2026 · 2nd semester",
+ "counts":{"all":194,"noContent":9,"noLiveThisWeek":43,"resultsPending":12,"noLecturer":3,"contentThisWeek":176,"liveThisWeek":151},"resultsSemesterLabel":"2025/2026 · 2nd semester",
  "page","size","total","computedAt"}
 ```
 `messageTo`: `HOD` when the course has no lecturer, else `LECTURER` (the DR-03 row's link; DR-05/05c are centre-service's).
@@ -189,7 +193,7 @@ Working computers (out of service) belong to cbt / centre-service; `computers` i
  "byFaculty":[{"facultyId","name":"Science","students":1240}],"trend":{"points":[…]},
  "indicators":[{"key":"STUDENTS_PER_LECTURER","label":"Students per lecturer","thisSession":"38","lastSession":"41|null","note":"NUC guide for ODL: 60 or fewer"},
                {"key":"FULL_CONTENT","label":"Courses with full content","thisSession":"91%","lastSession":…},
-               {"key":"RESULTS_PUBLISHED","label":"Results published","thisSession":"180 of 194 courses","lastSession":…}],
+               {"key":"RESULTS_PUBLISHED","label":"Results published · 2025/2026 · 2nd semester","thisSession":"180 of 194 courses","lastSession":…}],
  "computedAt"}
 ```
 ### `GET /reporting/management/overview.pdf` → `application/pdf` ("odel-overview-2026-2027.pdf"; the MG-01 numbers on one A4 page). Audited `REPORT_DOWNLOADED`.
@@ -212,9 +216,10 @@ A coordinator sees `STUDENTS`, `ATTENDANCE`, `FEES`, `ENGAGEMENT` (CD-09), alway
 `{"type","title":"Enrolment by centre · 2026/2027 · 1st semester","columns":[{"key","label"}],"rows":[["Akure",412,371,90]],"totals":["All",3512,…],
 "rowCount":28,"truncated":false,"computedAt"}` — at most 200 preview rows (`truncated:true` beyond; the download has them all).
 
-Columns: ENROLMENT `[group, students, registered, registered %, not registered]`; ATTENDANCE `[group, students, attendance %, live classes %,
-tutorials %]`; FEES `[group, students, paid, not paid, paid %]`; RESULTS `[group, results, passed, pass rate %]`; ENGAGEMENT
-`[group, students, weekly active %, inactive]`; STUDENTS `[matric, name, programme, level, centre, registered, fee, last active, attendance %]`
+Columns: ENROLMENT `[group, students, registered, registered %, not registered]`; ATTENDANCE `[group, students, average attendance %,
+below 50 %, no attendance taken yet]` (live classes and tutorials together, as the students list's Attendance %); FEES `[group, students,
+paid, not paid, paid %]`; RESULTS `[group, students, pass rate %]` (the results semester); ENGAGEMENT `[group, students, active this week %,
+inactive, never active]`; a percentage with nothing to count is "–"; STUDENTS `[matric, name, programme, level, centre, registered, fee, last active, attendance %]`
 (the students list filters apply); CENTRES = DR-06 columns; COURSES = DR-03 columns (`filter` applies).
 
 ### `GET /reporting/reports/{type}/download?format=xlsx|pdf&…same filters` → the file (`Content-Disposition: attachment; filename="enrolment-by-centre.xlsx"`).
@@ -226,7 +231,7 @@ Errors: unknown `type` → `404`; a `groupBy` the type does not have → `400 in
 
 ## 6. Freshness and settings
 
-### `GET /reporting/status` → `{"computedAt"|null,"computedAtLabel","running":false,"lastRun":{"trigger":"SCHEDULE|NIGHTLY|MANUAL","startedAt","finishedAt",
+### `GET /reporting/status` → `{"computedAt"|null,"computedAtLabel","running":false,"lastRun":{"trigger":"SCHEDULE|NIGHTLY|MANUAL|SETTINGS|DEV","startedAt","finishedAt",
 "durationMs","status":"DONE|FAILED","message"|null},"nextRunAt","nightlyAt":"02:00","canRefresh":true,"refreshAvailableAt"|null}` (all four roles).
 ### `POST /reporting/refresh` (`ODEL_ADMIN`) → `202 {"status":"STARTED"}` and the refresh runs in the background. At most once every **5
 minutes** per university: `429 too_soon` "The numbers were refreshed at 10:02 am. You can refresh again from 10:07 am." Already
@@ -234,7 +239,7 @@ running → `409 running` "A refresh is running. The numbers update in a minute.
 Audited `REPORTING_REFRESHED`.
 ### `GET /reporting/settings` → `{"inactiveDays":14,"weeklyActiveTarget":65}`; `PUT /reporting/settings` (`ODEL_ADMIN`) same body;
 `inactiveDays` 7 … 60, `weeklyActiveTarget` 10 … 100 → `400 invalid` with `fields`. Audited `REPORTING_SETTINGS_CHANGED`. The new days
-apply at the next refresh (inactivity is worked out again at once for that run).
+apply at once: saving starts a refresh in the background that decides inactivity again with the new days (trigger `SETTINGS`).
 
 ## 7. Internal (`/internal/**`, `X-Internal-Key`, university in `X-Odel-Tenant-Id`)
 
@@ -301,3 +306,11 @@ apply at the next refresh (inactivity is worked out again at once for that run).
 | MG-05 Results | `GET /reporting/results` |
 | "Updated 6:00 am" / Refresh now (admin) | `GET /reporting/status`, `POST /reporting/refresh` |
 | Inactivity days (admin settings) | `GET/PUT /reporting/settings` |
+
+## Not here yet (gaps, for the next phase or another service)
+- **Working computers** on DR-06 ("70 (67 working)"): out-of-service seats live in cbt-service (B5, the Centres agent's CD-04 changes);
+  `computers` here is the rooms' total. When cbt-service exposes a read-only count per centre, the refresh adds `workingComputers`.
+- **Region chips** on DR-06 ("South-West 11", "North 7"): centres carry a state but no region; needs a region on the centre (academic) first.
+- **"Results overdue"** (DR-03): there is no due date for results yet; the chip is "results pending" (not published) for the results semester.
+- **Help requests** (DR-02 tab, CD-01 "Needs you"): D9.
+- **Tutorials, approvals and out-of-service computers on CD-01**: centre-service / registration-service / cbt-service; the web composes them.
