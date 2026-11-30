@@ -24,4 +24,13 @@ public interface SemesterRepository extends JpaRepository<Semester, UUID> {
     @Modifying
     @Query("delete from Semester s where s.sessionId = ?1")
     void deleteBySessionId(UUID sessionId);
+
+    /** B11: the semester locked for the close, so two closes at once cannot both write it. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select x from Semester x where x.id = ?1")
+    Optional<Semester> lockById(UUID id);
+
+    /** B11: the newest closed semesters first (the staff notice and the student's card). */
+    @Query("select x from Semester x where x.status = com.odel.academic.entity.Semester.Status.CLOSED order by x.closedAt desc")
+    List<Semester> closedNewestFirst();
 }

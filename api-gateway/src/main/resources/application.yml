@@ -49,7 +49,7 @@ spring:
         - id: academic-service
           uri: http://${ACADEMIC_HOST:127.0.0.1}:9304
           predicates:
-            - Path=/api/v1/academic/**,/api/v1/setup/**,/api-docs/academic
+            - Path=/api/v1/academic/**,/api/v1/setup/**,/api/v1/dev/academic/**,/api-docs/academic
         - id: student-service
           uri: http://${STUDENT_HOST:127.0.0.1}:9305
           predicates:

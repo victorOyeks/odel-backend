@@ -84,8 +84,10 @@ public class SessionService {
     public SessionView view(AcademicSession s, List<Semester> sems, boolean current) {
         List<Semester> sorted = new ArrayList<>(sems);
         sorted.sort(Comparator.comparingInt(Semester::getNumber));
-        List<SemesterView> sv = sorted.stream().map(x -> new SemesterView(x.getId(), x.getNumber(), x.getNumber() == 1 ? "First semester" : "Second semester",
-                x.getStartsOn(), x.getEndsOn(), x.getRegOpensOn() == null ? null : new RegistrationView(x.getRegOpensOn(), x.getRegClosesOn(), x.getLateRegClosesOn()))).toList();
+        List<SemesterView> sv = new ArrayList<>();
+        for (Semester semester : sorted) {
+            sv.add(semesterView(semester));
+        }
         List<String> parts = new ArrayList<>();
         for (Semester x : sorted) {
             String n = x.getNumber() == 1 ? "1st" : "2nd";
@@ -94,6 +96,27 @@ public class SessionService {
         }
         return new SessionView(s.getId(), s.getName(), s.getStatus().name(), s.getStartsOn(), s.getEndsOn(), current, sv,
                 String.join(" · ", parts), registrationLabel(sorted), complete(sorted));
+    }
+
+    public static SemesterView semesterView(Semester semester) {
+        String name = "Second semester";
+        if (semester.getNumber() == 1) {
+            name = "First semester";
+        }
+        RegistrationView registration = null;
+        if (semester.getRegOpensOn() != null) {
+            registration = new RegistrationView(semester.getRegOpensOn(), semester.getRegClosesOn(), semester.getLateRegClosesOn());
+        }
+        return new SemesterView(
+                semester.getId(),
+                semester.getNumber(),
+                name,
+                semester.getStartsOn(),
+                semester.getEndsOn(),
+                registration,
+                semester.getStatus().name(),
+                semester.getClosedAt(),
+                semester.getClosedByName());
     }
 
     static boolean complete(List<Semester> sems) {
@@ -142,6 +165,9 @@ public class SessionService {
     @Transactional
     public SessionView update(UUID id, SessionIn in, AuditService.Actor actor) {
         AcademicSession s = sessions.findById(id).orElseThrow(ApiException::notFound);
+        if (s.getStatus() == AcademicSession.Status.ARCHIVED) {
+            throw new ApiException(HttpStatus.CONFLICT, "archived", s.getName() + " is archived and read-only.");
+        }
         boolean activate = Boolean.TRUE.equals(in.makeActive()) || s.getStatus() == AcademicSession.Status.ACTIVE;
         validate(in, s.getId(), activate);
         SessionView before = get(id);

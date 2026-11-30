@@ -27,4 +27,7 @@ public class AcademicSession {
     private Instant createdAt;
     private Instant updatedAt;
     private UUID createdBy;
+    // ---- B11 (changelog 003): the session this one was started from, and the staffing copied from it (JSON)
+    private UUID startedFromSessionId;
+    private String copySummary;
 }

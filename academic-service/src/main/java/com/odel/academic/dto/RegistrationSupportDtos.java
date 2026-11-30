@@ -8,8 +8,10 @@ import java.util.UUID;
 public final class RegistrationSupportDtos {
     private RegistrationSupportDtos() {}
 
+    /** status: OPEN or CLOSED (B11: registration refuses changes to a closed semester). */
     public record SemesterInfo(UUID id, UUID sessionId, String sessionName, String sessionStatus, int number, String name,
-                               LocalDate startsOn, LocalDate endsOn, LocalDate regOpensOn, LocalDate regClosesOn, LocalDate lateRegClosesOn) {}
+                               LocalDate startsOn, LocalDate endsOn, LocalDate regOpensOn, LocalDate regClosesOn, LocalDate lateRegClosesOn,
+                               String status) {}
 
     public record CalendarSession(UUID id, String name, String status, List<SemesterInfo> semesters) {}
 

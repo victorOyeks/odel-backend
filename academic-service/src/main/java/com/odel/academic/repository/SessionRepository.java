@@ -24,4 +24,8 @@ public interface SessionRepository extends JpaRepository<AcademicSession, UUID> 
     Optional<AcademicSession> findByName(String name);
 
     Optional<AcademicSession> findFirstByStatus(AcademicSession.Status status);
+
+    /** B11: the next session being started from this one (a draft until it starts). */
+    @Query("select s from AcademicSession s where s.startedFromSessionId = ?1")
+    Optional<AcademicSession> startedFrom(UUID sessionId);
 }

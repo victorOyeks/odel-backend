@@ -84,10 +84,24 @@ public class RegistrationSupportService {
                 centres.sorted().stream().map(c -> new CentreCoordinator(c.getId(), c.getCode(), c.getName(), byCentre.get(c.getId()))).toList());
     }
 
-    private static SemesterInfo info(AcademicSession s, Semester x) {
-        return new SemesterInfo(x.getId(), s.getId(), s.getName(), s.getStatus().name(), x.getNumber(),
-                x.getNumber() == 1 ? "First semester" : "Second semester", x.getStartsOn(), x.getEndsOn(), x.getRegOpensOn(),
-                x.getRegClosesOn(), x.getLateRegClosesOn());
+    private static SemesterInfo info(AcademicSession session, Semester semester) {
+        String name = "Second semester";
+        if (semester.getNumber() == 1) {
+            name = "First semester";
+        }
+        return new SemesterInfo(
+                semester.getId(),
+                session.getId(),
+                session.getName(),
+                session.getStatus().name(),
+                semester.getNumber(),
+                name,
+                semester.getStartsOn(),
+                semester.getEndsOn(),
+                semester.getRegOpensOn(),
+                semester.getRegClosesOn(),
+                semester.getLateRegClosesOn(),
+                semester.getStatus().name());
     }
 
     private static CourseInfo course(Course c, String kind) {
