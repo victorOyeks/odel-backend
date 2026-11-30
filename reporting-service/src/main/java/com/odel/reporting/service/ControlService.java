@@ -56,8 +56,14 @@ public class ControlService {
                 canRefresh, available != null && available.isAfter(now) ? available : null);
     }
 
+    /** When each university last asked for a refresh (before its run row exists: the run starts in the background). */
+    private final java.util.concurrent.ConcurrentHashMap<UUID, Instant> asked = new java.util.concurrent.ConcurrentHashMap<>();
+
     Instant availableAt() {
-        return store.lastManual().map(r -> r.startedAt().plus(props.manualRefreshGap())).orElse(null);
+        Instant db = store.lastManual().map(r -> r.startedAt()).orElse(null);
+        Instant mem = asked.get(TenantContext.require());
+        Instant last = db == null ? mem : mem == null || db.isAfter(mem) ? db : mem;
+        return last == null ? null : last.plus(props.manualRefreshGap());
     }
 
     public Started refreshNow(CurrentUser cu) {
@@ -72,6 +78,10 @@ public class ControlService {
             Instant last = available.minus(props.manualRefreshGap());
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "too_soon", "The numbers were refreshed at " + Labels.when(last, now).replace("Today · ", "")
                     + ". You can refresh again from " + Labels.when(available, now).replace("Today · ", "") + ".");
+        }
+        if (asked.put(tenant, now) instanceof Instant before && before.plus(props.manualRefreshGap()).isAfter(now)) {
+            asked.put(tenant, before);
+            throw new ApiException(HttpStatus.CONFLICT, "running", "A refresh is running. The numbers update in a minute.");
         }
         AuditService.Actor actor = access.actor(cu);
         audit.record(new AuditService.Entry(tenant, actor, "REPORTING_REFRESHED", "reporting", null, actor.name() + " refreshed the dashboards", null, null));
