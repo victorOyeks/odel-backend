@@ -227,6 +227,6 @@ public class PlatformHealthService {
         if (at == null) {
             return "Never";
         }
-        return WHEN.format(at.atZone(LAGOS));
+        return WHEN.format(at.atZone(LAGOS)).replace("AM", "am").replace("PM", "pm");
     }
 }
