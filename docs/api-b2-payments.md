@@ -27,6 +27,11 @@ waiting forever; that server-to-server check counts as verified too.
 ## Student (role STUDENT, on the university's host)
 
 ### `GET /payments/fees/current` (Home P-01, P-01b, P-01c, P-01e, E-07, E-08; R-08)
+
+A 2nd semester's fee is not due until the director opens that semester (B11; owner, 1 Dec 2026). Until then this answers
+`404 semester_not_open` ("The fee for 2026/2027 · 2nd semester is not due yet. You can pay once the ODeL office opens the semester."),
+`POST /payments` refuses it the same way, and `GET /payments/fees` leaves that semester out.
+
 ```json
 {
   "id": "uuid",

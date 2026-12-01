@@ -79,6 +79,7 @@ public class SemesterDirectory {
 
     private static SemesterItem item(AcademicSession session, Semester semester) {
         Window window = new Window(semester.getRegOpensOn(), semester.getRegClosesOn(), semester.getLateRegClosesOn());
+        boolean openForPayment = semester.getNumber() == 1 || semester.getOpenedAt() != null;
         return new SemesterItem(
                 semester.getId(),
                 session.getId(),
@@ -90,6 +91,7 @@ public class SemesterDirectory {
                 semester.getStartsOn(),
                 semester.getEndsOn(),
                 window,
-                semester.getStatus().name());
+                semester.getStatus().name(),
+                openForPayment);
     }
 }

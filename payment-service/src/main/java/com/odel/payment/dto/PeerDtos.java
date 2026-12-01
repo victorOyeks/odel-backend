@@ -13,8 +13,14 @@ public final class PeerDtos {
 
     // academic-service GET /internal/academic/semesters
     @JsonIgnoreProperties(ignoreUnknown = true)
+    // openForPayment: false for a 2nd semester the director has not opened yet (null from an older academic-service: open).
     public record Semester(UUID id, UUID sessionId, String sessionName, String sessionStatus, int number, String name, String label,
-                           LocalDate startsOn, LocalDate endsOn) {}
+                           LocalDate startsOn, LocalDate endsOn, Boolean openForPayment) {
+
+        public boolean payable() {
+            return openForPayment == null || openForPayment;
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Semesters(UUID currentSessionId, UUID currentSemesterId, List<Semester> items) {}

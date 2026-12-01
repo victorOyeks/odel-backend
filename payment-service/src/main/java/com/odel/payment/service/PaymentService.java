@@ -69,10 +69,12 @@ public class PaymentService {
         return Views.fee(fee, ps, feeService.refundsOf(ps));
     }
 
+    /** The student's fee for the current semester; refused while that semester is not open yet. */
     public FeeView current(CurrentUser cu) {
-        Student st = me(cu);
-        Semester sem = FeeService.pick(peers.semesters(), null);
-        return tx.execute(t -> view(feeService.ensure(st, sem)));
+        Student student = me(cu);
+        Semester semester = FeeService.pick(peers.semesters(), null);
+        FeeService.requirePayable(semester);
+        return tx.execute(t -> view(feeService.ensure(student, semester)));
     }
 
     /** Every semester of the current session, and older fees, newest semester first. */
@@ -82,8 +84,13 @@ public class PaymentService {
         return tx.execute(t -> {
             Map<UUID, Fee> byId = new LinkedHashMap<>();
             if (sems != null && sems.currentSessionId() != null) {
-                sems.items().stream().filter(s -> s.sessionId().equals(sems.currentSessionId()))
-                        .forEach(s -> { Fee f = feeService.ensure(st, s); byId.put(f.getId(), f); });
+                for (Semester semester : sems.items()) {
+                    boolean inCurrentSession = semester.sessionId().equals(sems.currentSessionId());
+                    if (inCurrentSession && semester.payable()) {
+                        Fee fee = feeService.ensure(st, semester);
+                        byId.put(fee.getId(), fee);
+                    }
+                }
             }
             for (Fee f : fees.findByStudentIdOrderByCreatedAtDesc(st.id())) byId.putIfAbsent(f.getId(), f);
             List<Fee> list = new ArrayList<>(byId.values());
@@ -110,6 +117,7 @@ public class PaymentService {
         }
         Student st = me(cu);
         Semester sem = FeeService.pick(peers.semesters(), in.semesterId());
+        FeeService.requirePayable(sem);
         UUID tenantId = TenantContext.require();
         Settings settings = feeService.settings(tenantId);
         if (!settings.paymentsOpen()) {

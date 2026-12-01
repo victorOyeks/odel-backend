@@ -118,6 +118,9 @@ The read-only notice for coordinators, lecturers and everyone else: `{"semester"
 
 ## 3. Open the 2nd semester (within a session)
 
+Students cannot see or pay the 2nd semester's fee until it is opened here: payment-service answers `404 semester_not_open` before that
+(owner, 1 Dec 2026). `GET /internal/academic/semesters` carries `openForPayment` on each semester (a 1st semester always; a 2nd once opened).
+
 ### `GET /academic/semesters/{id}/open` (the form)
 ```json
 {"semester":{…},"previous":{… the 1st semester},"registration":{"opensOn","closesOn","lateClosesOn"}|null,

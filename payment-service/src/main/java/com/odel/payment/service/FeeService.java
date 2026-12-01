@@ -60,6 +60,15 @@ public class FeeService {
         return all.items().stream().filter(s -> s.id().equals(all.currentSemesterId())).findFirst().orElseThrow(FeeService::noSession);
     }
 
+    /** A 2nd semester can be paid for only once the director has opened it (B11). */
+    public static void requirePayable(Semester semester) {
+        if (semester.payable()) {
+            return;
+        }
+        throw new ApiException(HttpStatus.NOT_FOUND, "semester_not_open",
+                "The fee for " + semester.label() + " is not due yet. You can pay once the ODeL office opens the semester.");
+    }
+
     static ApiException noSession() {
         return new ApiException(HttpStatus.NOT_FOUND, "no_session", "Your university has not opened a session yet.");
     }
