@@ -577,7 +577,9 @@ class StudentsInJourneyTest {
         noMail.put("matricNumber", "WU/ODL/25/0108");
         noMail.remove("email");
         noMail.put("firstName", "Remi");
-        assertThat(ngoziB.post("/api/v1/students", noMail).status()).as("a student with no email can be added").isEqualTo(201);
+        Browser.Res noMailRes = ngoziB.post("/api/v1/students", noMail);
+        assertThat(noMailRes.status()).as("a student added by hand needs an email").isEqualTo(400);
+        assertThat(noMailRes.json().at("/fields/email").asText()).isEqualTo("Enter the student's email. It is needed to send the welcome email.");
 
         // W-22b edit, with audit; a centre change is a move (B2, A-06) and needs a reason.
         Browser.Res noReason = ngoziB.send("PATCH", "/api/v1/students/" + graceId, Map.of("centreCode", "LAG"), "application/json");
@@ -664,7 +666,7 @@ class StudentsInJourneyTest {
         System.out.printf("3,504-row import: upload + check %d ms, confirm %d ms, total %d ms%n", checked - t0, done - checked, done - t0);
         assertThat(done - t0).as("3,504 rows import in under a minute").isLessThan(60_000);
         assertThat(yemiB.get("/api/v1/students").json().get("total").asInt()).isEqualTo(3478);
-        assertThat(ngoziB.get("/api/v1/students").json().get("total").asInt()).as("Wesley is untouched").isEqualTo(32);
+        assertThat(ngoziB.get("/api/v1/students").json().get("total").asInt()).as("Wesley is untouched (30 imported, Grace added by hand)").isEqualTo(31);
     }
 
     // ------------------------------------------------------------------ the audit log

@@ -220,7 +220,8 @@ Statuses: `IMPORTED` (record exists, no welcome email yet) · `INVITED` (welcome
 
 ### `POST /students` (W-22c Add a student) 
 `{"surname","firstName","otherNames","matricNumber","programmeCode","level","centreCode","email","phone","sendWelcome":true}`
-`201` → the record. Same checks as the import (`400 invalid` with `fields`; `409 matric_taken`, `409 email_taken`). `sendWelcome:true`
+`201` → the record. Same checks as the import (`400 invalid` with `fields`; `409 matric_taken`, `409 email_taken`), and the email is
+required here (`fields.email` "Enter the student's email. It is needed to send the welcome email."; the import only warns). `sendWelcome:true`
 ("Add and send welcome") sends the welcome email at once. The design has one "Full name" box; the API takes surname and first name
 separately (the import file does too), so the form needs two boxes.
 

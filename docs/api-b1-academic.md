@@ -96,7 +96,10 @@ The tree for W-12:
  "department":{"id","name"},"faculty":{"id","name"},
  "byLevel":[{"level":200,"semester":1,"courses":1,"units":3,"lecturersAssigned":1}]}
 ```
-Codes: letters, digits and hyphens, unique per kind in the university (`409 code_taken` "SCI is already used by Faculty of Science.").
+Codes: faculty and department codes are 2 to 6 letters ("Use 2 to 6 letters, for example SCI."); programme codes are letters, digits
+and hyphens; unique per kind in the university (`409 code_taken` "SCI is already used by Faculty of Science."). Names and a programme's
+degree must have letters (`fields.name` "Not a valid name: it must have letters, for example Faculty of Science.", `fields.degree`
+"Not a valid degree: …"); the structure CSV refuses the same rows.
 Names unique within their parent (`409 name_taken`). Duration 1–7 years.
 
 ### CSV import of the structure (W-12c)
@@ -141,6 +144,7 @@ A file with no data rows → `400 empty_file` "The file has no rows under the he
  "offeredTo":[{"programmeId":"uuid","kind":"COMPULSORY"}],"lecturerId":null}
 ```
 `kind`: `COMPULSORY` (Core) or `ELECTIVE`. `lecturerId` (optional) assigns the lecturer for the current session (same rules as Staffing).
+A title must have letters (`fields.title` "Not a valid title: it must have letters, for example Data Structures.").
 Codes are stored as `ABC 123` (letters, a space, digits; "csc201" becomes "CSC 201"); duplicate → `409 code_taken`
 "CSC 201 is already in the catalogue (Data Structures)." Units 1–12; level one of the levels of the programmes it is offered to
 (100–900); semester 1 or 2.
@@ -163,7 +167,7 @@ semester). Row checks: code shape, units, level, semester (`1`/`2`/`First`/`Seco
 - `POST /academic/centres` `{"name","code","address","state","phone"}` → `201`. `PUT /academic/centres/{id}` same body.
   B5: centres carry `"runsCbt":true|false` (the "Runs CBT" switch; `PUT` takes it, omitted = unchanged). Only centres that run CBT
   take CBT sittings (cbt-service, `docs/api-b5-cbt.md`); internal `GET /internal/academic/cbt/centres` lists every centre with its rooms.
-  Code: 2–6 letters/digits, unique (`409 code_taken`). Phone optional, Nigerian format (`0803 123 4567` or `+234…`). State one of the 36 states or FCT.
+  Name must have letters. Address required ("Enter the centre's address. Students need it to find the centre."). Code: 2–6 letters, unique (`409 code_taken`). Phone optional, Nigerian format (`0803 123 4567` or `+234…`). State one of the 36 states or FCT.
 - `POST /academic/centres/{id}/rooms` `{"name":"Room 1","seats":30,"computers":30}` → `201` room. `PUT /academic/rooms/{id}`; `DELETE /academic/rooms/{id}` → `204`.
   Seats 1–2000; computers 0–seats ("A room cannot have more computers than seats."). Room names unique within the centre.
 
@@ -348,7 +352,8 @@ the catalogue."). The scope label is worked out by the server: `CSC 201 · Compu
 `Department of Computer Science`, `Faculty of Science`, or `Whole university`; a bare department or faculty name ("Computer
 Science") gets its "Department of" / "Faculty of" (a name that already says it, or "School of...", "College of...", is kept).
 The same label shows everywhere a staff role's scope does (people list, person, session roles, staff options, invitation email, audit).
-Errors: email outside the university's Google domain → `400` `fields.email` "Use an @wesleyuni.edu.ng address: staff sign in with the university's Google accounts.";
+Errors: a full name with no letters → `400` `fields.fullName` "Not a valid name: type their real full name, for example Funmi Bello."
+(the CSV invite refuses the row too); email outside the university's Google domain → `400` `fields.email` "Use an @wesleyuni.edu.ng address: staff sign in with the university's Google accounts.";
 already has an account → `409 email_taken` "f.bello@wesleyuni.edu.ng already has an account here."
 
 ### Bulk invite by CSV (W-15c)

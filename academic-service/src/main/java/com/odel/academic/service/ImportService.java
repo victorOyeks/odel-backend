@@ -179,10 +179,20 @@ public class ImportService {
             String pName = cell(r, 4), pCode = Codes.unit(cell(r, 5)), degree = cell(r, 6);
             Integer duration = integer(cell(r, 7));
             List<Integer> entry = levels(cell(r, 8));
-            if (fName.isEmpty() || fCode.isEmpty()) problems.add("Give the faculty's name and code");
-            else if (!fCode.matches(Codes.UNIT)) problems.add("Faculty code " + fCode + " should be letters and numbers only");
-            if (dName.isEmpty() || dCode.isEmpty()) problems.add("Give the department's name and code");
-            else if (!dCode.matches(Codes.UNIT)) problems.add("Department code " + dCode + " should be letters and numbers only");
+            if (fName.isEmpty() || fCode.isEmpty()) {
+                problems.add("Give the faculty's name and code");
+            } else if (!Codes.hasLetter(fName)) {
+                problems.add("Faculty name \"" + fName + "\" must have letters");
+            } else if (!fCode.matches(Codes.LETTERS)) {
+                problems.add("Faculty code " + fCode + " should be 2 to 6 letters");
+            }
+            if (dName.isEmpty() || dCode.isEmpty()) {
+                problems.add("Give the department's name and code");
+            } else if (!Codes.hasLetter(dName)) {
+                problems.add("Department name \"" + dName + "\" must have letters");
+            } else if (!dCode.matches(Codes.LETTERS)) {
+                problems.add("Department code " + dCode + " should be 2 to 6 letters");
+            }
             if (!cell(r, 7).isEmpty() && duration == null) problems.add("Duration \"" + cell(r, 7) + "\" is not a number of years");
             if (entry == null) problems.add("Entry levels \"" + cell(r, 8) + "\" should look like 100 or 100;200");
             Map<String, String> pf = StructureService.checkProgramme(pName, pCode, degree, duration, entry);
@@ -286,7 +296,13 @@ public class ImportService {
             Integer units = integer(cell(r, 2)), level = level(cell(r, 3)), semester = semester(cell(r, 4));
             Map<String, String> f = CourseService.check(rawCode, cell(r, 1), units, level, semester);
             if (f.containsKey("code")) problems.add("Course code \"" + rawCode + "\" should look like CSC 201");
-            if (f.containsKey("title")) problems.add("Give the course title");
+            if (Codes.blank(cell(r, 1))) {
+                problems.add("Give the course title");
+            } else if (!Codes.hasLetter(cell(r, 1))) {
+                problems.add("Course title \"" + cell(r, 1) + "\" must have letters");
+            } else if (f.containsKey("title")) {
+                problems.add("Keep the course title under 200 characters");
+            }
             if (f.containsKey("units")) problems.add("Units \"" + cell(r, 2) + "\" should be a number from 1 to 12");
             if (f.containsKey("level")) problems.add("Level \"" + cell(r, 3) + "\" should be like 100 or 200L");
             if (f.containsKey("semester")) problems.add("Semester \"" + cell(r, 4) + "\" should be 1, 2, First or Second");

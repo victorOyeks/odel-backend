@@ -6,9 +6,10 @@ import java.util.Locale;
 public final class Codes {
     private Codes() {}
 
-    /** Faculty, department and programme codes: letters, digits and hyphens. */
+    /** Programme codes: letters, digits and hyphens, for example BSC-CSC. */
     public static final String UNIT = "^[A-Z0-9][A-Z0-9-]{0,29}$";
-    public static final String CENTRE = "^[A-Z0-9]{2,6}$";
+    /** Faculty, department and centre codes: 2 to 6 letters, for example SCI or AKR. */
+    public static final String LETTERS = "^[A-Z]{2,6}$";
     private static final String COURSE = "^([A-Z]{2,4})\\s*(\\d{3}[A-Z]?)$";
 
     public static String unit(String code) {
@@ -24,5 +25,18 @@ public final class Codes {
 
     public static boolean blank(String s) {
         return s == null || s.isBlank();
+    }
+
+    /** True when the text has at least one letter: a name, title or degree cannot be only numbers ("123455"). */
+    public static boolean hasLetter(String text) {
+        if (text == null) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isLetter(text.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

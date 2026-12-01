@@ -77,8 +77,17 @@ public class CentreService {
 
     static Map<String, String> checkCentre(CentreIn in) {
         Map<String, String> f = new LinkedHashMap<>();
-        if (Codes.blank(in.name())) f.put("name", "Enter the centre's name, for example Akure Study Centre.");
-        if (Codes.blank(in.code()) || !Codes.unit(in.code()).matches(Codes.CENTRE)) f.put("code", "Use 2 to 6 letters or numbers, for example AKR.");
+        if (Codes.blank(in.name())) {
+            f.put("name", "Enter the centre's name, for example Akure Study Centre.");
+        } else if (!Codes.hasLetter(in.name())) {
+            f.put("name", "Not a valid name: it must have letters, for example Akure Study Centre.");
+        }
+        if (Codes.blank(in.code()) || !Codes.unit(in.code()).matches(Codes.LETTERS)) {
+            f.put("code", "Use 2 to 6 letters, for example AKR.");
+        }
+        if (Codes.blank(in.address())) {
+            f.put("address", "Enter the centre's address. Students need it to find the centre.");
+        }
         if (!Codes.blank(in.state()) && STATES.stream().noneMatch(s -> s.equalsIgnoreCase(in.state().trim()))) f.put("state", "Choose one of the 36 states or the FCT.");
         if (!Codes.blank(in.phone()) && !in.phone().replaceAll("[\\s-]", "").matches(PHONE)) f.put("phone", "Enter a Nigerian phone number, for example 0803 123 4567.");
         return f;

@@ -148,6 +148,14 @@ public class StudentService {
 
     // ---------------------------------------------------------------- add one (W-22c)
 
+    static final String NO_EMAIL = "Enter the student's email. It is needed to send the welcome email.";
+
+    /** A student added by hand needs an email: the welcome email and the activation code go to it. The CSV import only warns. */
+    static boolean missingEmail(String email) {
+        return email == null || email.isBlank();
+    }
+
+    /** Adds one student from the form, with the same checks as the import. */
     public com.odel.student.dto.StudentDtos.Record add(CurrentUser cu, AddRequest in) {
         UUID tenant = TenantContext.require();
         List<String> header = ImportValidator.COLUMNS;
@@ -166,10 +174,15 @@ public class StudentService {
             throw ApiException.fields(HttpStatus.CONFLICT, "matric_taken", result.data().matricNumber() + " is already a student here.",
                     Map.of("matricNumber", result.data().matricNumber() + " is already a student here."));
         }
+        Map<String, String> f = new LinkedHashMap<>();
         if (result.outcome() == ImportValidator.Outcome.ERROR) {
-            Map<String, String> f = new LinkedHashMap<>();
             result.problems().stream().filter(p -> p.severity() == ImportValidator.Severity.ERROR)
                     .forEach(p -> f.putIfAbsent(field(p.field()), p.message() + "."));
+        }
+        if (missingEmail(in.email())) {
+            f.put("email", NO_EMAIL);
+        }
+        if (!f.isEmpty()) {
             boolean emailTaken = result.problems().stream().anyMatch(p -> p.message().contains("already used by another account"));
             throw ApiException.fields(emailTaken ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST, emailTaken ? "email_taken" : "invalid",
                     f.values().iterator().next(), f);

@@ -94,13 +94,38 @@ public class StructureService {
 
     // ---- writes ----
 
+    /** Checks a faculty's name and code: the name needs letters, the code is 2 to 6 letters. */
+    static Map<String, String> checkFaculty(String name, String code) {
+        Map<String, String> f = new LinkedHashMap<>();
+        if (Codes.blank(name)) {
+            f.put("name", "Enter the faculty's name, for example Faculty of Science.");
+        } else if (!Codes.hasLetter(name)) {
+            f.put("name", "Not a valid name: it must have letters, for example Faculty of Science.");
+        }
+        if (Codes.blank(code) || !Codes.unit(code).matches(Codes.LETTERS)) {
+            f.put("code", "Use 2 to 6 letters, for example SCI.");
+        }
+        return f;
+    }
+
+    /** Checks a department's name and code, the same way as a faculty's. */
+    static Map<String, String> checkDepartment(String name, String code) {
+        Map<String, String> f = new LinkedHashMap<>();
+        if (Codes.blank(name)) {
+            f.put("name", "Enter the department's name.");
+        } else if (!Codes.hasLetter(name)) {
+            f.put("name", "Not a valid name: it must have letters, for example Department of Computer Science.");
+        }
+        if (Codes.blank(code) || !Codes.unit(code).matches(Codes.LETTERS)) {
+            f.put("code", "Use 2 to 6 letters, for example CSC.");
+        }
+        return f;
+    }
+
     @Transactional
     public Faculty saveFaculty(UUID id, FacultyIn in, AuditService.Actor actor) {
         if (id != null) faculties.findById(id).orElseThrow(ApiException::notFound); // another university's id: 404 before any checks
-        Map<String, String> f = new LinkedHashMap<>();
-        if (Codes.blank(in.name())) f.put("name", "Enter the faculty's name, for example Faculty of Science.");
-        if (Codes.blank(in.code()) || !Codes.unit(in.code()).matches(Codes.UNIT)) f.put("code", "Use a short code of letters and numbers, for example SCI.");
-        fail(f);
+        fail(checkFaculty(in.name(), in.code()));
         String code = Codes.unit(in.code()), name = in.name().trim();
         faculties.findByCode(code).filter(x -> !x.getId().equals(id)).ifPresent(x -> taken(code, x.getName()));
         faculties.findByName(name).filter(x -> !x.getId().equals(id)).ifPresent(x -> nameTaken("a faculty called " + name));
@@ -121,8 +146,7 @@ public class StructureService {
         if (id != null) departments.findById(id).orElseThrow(ApiException::notFound); // another university's id: 404 before any checks
         Map<String, String> f = new LinkedHashMap<>();
         if (in.facultyId() == null || faculties.findById(in.facultyId()).isEmpty()) f.put("facultyId", "Choose the faculty this department belongs to.");
-        if (Codes.blank(in.name())) f.put("name", "Enter the department's name.");
-        if (Codes.blank(in.code()) || !Codes.unit(in.code()).matches(Codes.UNIT)) f.put("code", "Use a short code of letters and numbers, for example CSC.");
+        f.putAll(checkDepartment(in.name(), in.code()));
         fail(f);
         String code = Codes.unit(in.code()), name = in.name().trim();
         departments.findByCode(code).filter(x -> !x.getId().equals(id)).ifPresent(x -> taken(code, x.getName()));
@@ -143,9 +167,17 @@ public class StructureService {
     /** Checks a programme's details; also used row by row by the structure import. */
     static Map<String, String> checkProgramme(String name, String code, String degree, Integer duration, List<Integer> entry) {
         Map<String, String> f = new LinkedHashMap<>();
-        if (Codes.blank(name)) f.put("name", "Enter the programme's name, for example B.Sc. Computer Science.");
+        if (Codes.blank(name)) {
+            f.put("name", "Enter the programme's name, for example B.Sc. Computer Science.");
+        } else if (!Codes.hasLetter(name)) {
+            f.put("name", "Not a valid name: it must have letters, for example B.Sc. Computer Science.");
+        }
         if (Codes.blank(code) || !Codes.unit(code).matches(Codes.UNIT)) f.put("code", "Use a short code of letters, numbers and hyphens, for example BSC-CSC.");
-        if (Codes.blank(degree)) f.put("degree", "Enter the degree, for example B.Sc.");
+        if (Codes.blank(degree)) {
+            f.put("degree", "Enter the degree, for example B.Sc.");
+        } else if (!Codes.hasLetter(degree)) {
+            f.put("degree", "Not a valid degree: it must have letters, for example B.Sc.");
+        }
         if (duration == null || duration < 1 || duration > 7) f.put("durationYears", "Enter a duration from 1 to 7 years.");
         else if (entry != null) {
             for (Integer l : entry) {

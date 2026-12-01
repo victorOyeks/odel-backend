@@ -94,8 +94,13 @@ public class CourseService {
     static Map<String, String> check(String code, String title, Integer units, Integer level, Integer semester) {
         Map<String, String> f = new LinkedHashMap<>();
         if (Codes.course(code) == null) f.put("code", "Write the code as letters then numbers, for example CSC 201.");
-        if (Codes.blank(title)) f.put("title", "Enter the course title.");
-        else if (title.trim().length() > 200) f.put("title", "Keep the title under 200 characters.");
+        if (Codes.blank(title)) {
+            f.put("title", "Enter the course title.");
+        } else if (!Codes.hasLetter(title)) {
+            f.put("title", "Not a valid title: it must have letters, for example Data Structures.");
+        } else if (title.trim().length() > 200) {
+            f.put("title", "Keep the title under 200 characters.");
+        }
         if (units == null || units < 1 || units > 12) f.put("units", "Enter units from 1 to 12.");
         if (level == null || level < 100 || level > 900 || level % 100 != 0) f.put("level", "Choose a level such as 100L or 200L.");
         if (semester == null || (semester != 1 && semester != 2)) f.put("semester", "Choose the first or second semester.");

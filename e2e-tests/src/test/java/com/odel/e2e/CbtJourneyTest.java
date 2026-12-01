@@ -277,8 +277,8 @@ class CbtJourneyTest {
         lagosRoom = created(ngoziB.post("/api/v1/academic/centres/" + lagosC + "/rooms", Map.of("name", "Room 1", "seats", 4, "computers", 1)));
         created(ngoziB.post("/api/v1/academic/centres/" + ondo + "/rooms", Map.of("name", "Hall A", "seats", 10, "computers", 0)));
         // The "Runs CBT" switch (B5): Akure and Lagos on, Ondo off.
-        for (Object[] c : new Object[][]{{akure, "Akure Study Centre", "AKR", "Ondo"}, {lagosC, "Lagos (Ikeja)", "LAG", "Lagos"}}) {
-            JsonNode v = ok(put(ngoziB, "/api/v1/academic/centres/" + c[0], Map.of("name", c[1], "code", c[2], "state", c[3], "runsCbt", true)), 200);
+        for (Object[] c : new Object[][]{{akure, "Akure Study Centre", "AKR", "Ondo", "1 Oba Adesida Road"}, {lagosC, "Lagos (Ikeja)", "LAG", "Lagos", "2 Allen Avenue"}}) {
+            JsonNode v = ok(put(ngoziB, "/api/v1/academic/centres/" + c[0], Map.of("name", c[1], "code", c[2], "state", c[3], "address", c[4], "runsCbt", true)), 200);
             assertThat(v.get("runsCbt").asBoolean()).isTrue();
         }
         assertThat(ok(ngoziB.get("/api/v1/academic/centres/" + ondo), 200).get("runsCbt").asBoolean()).isFalse();

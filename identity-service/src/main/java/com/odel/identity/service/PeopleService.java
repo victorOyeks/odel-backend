@@ -178,8 +178,13 @@ public class PeopleService {
         TenantLook t = tenants.current();
         Map<String, String> f = new LinkedHashMap<>();
         String email = in.email() == null ? "" : in.email().trim().toLowerCase(Locale.ROOT);
-        if (in.fullName() == null || in.fullName().isBlank()) f.put("fullName", "Type their full name.");
-        else if (in.fullName().trim().length() > 200) f.put("fullName", "Keep the name under 200 characters.");
+        if (in.fullName() == null || in.fullName().isBlank()) {
+            f.put("fullName", "Type their full name.");
+        } else if (!hasLetter(in.fullName())) {
+            f.put("fullName", "Not a valid name: type their real full name, for example Funmi Bello.");
+        } else if (in.fullName().trim().length() > 200) {
+            f.put("fullName", "Keep the name under 200 characters.");
+        }
         if (!email.matches(EMAIL)) f.put("email", "Enter their work email, for example name@" + t.staffEmailDomain() + ".");
         else if (t.staffEmailDomain() != null && !email.endsWith("@" + t.staffEmailDomain())) {
             f.put("email", "Use their @" + t.staffEmailDomain() + " work email: staff sign in with an address on the staff email domain.");
@@ -271,7 +276,11 @@ public class PeopleService {
         for (Csv.Row r : rows) {
             List<String> p = new ArrayList<>();
             String name = r.get(0), email = r.get(1).toLowerCase(Locale.ROOT);
-            if (name.isEmpty()) p.add("Give the person's full name");
+            if (name.isEmpty()) {
+                p.add("Give the person's full name");
+            } else if (!hasLetter(name)) {
+                p.add("\"" + name + "\" is not a real name");
+            }
             if (!email.matches(EMAIL)) p.add("\"" + r.get(1) + "\" is not an email address");
             else if (t.staffEmailDomain() != null && !email.endsWith("@" + t.staffEmailDomain())) p.add(email + " is not an @" + t.staffEmailDomain() + " address");
             else if (existing.contains(email)) p.add(email + " already has an account here");
@@ -324,6 +333,16 @@ public class PeopleService {
             invited++;
         }
         return checkView(pending, "IMPORTED", invited);
+    }
+
+    /** True when the name has at least one letter: "123455" is not a name. */
+    static boolean hasLetter(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            if (Character.isLetter(name.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Every email already on an account here, lower case. Student accounts imported without an email have none. */
