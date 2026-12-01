@@ -72,75 +72,96 @@ public class WelcomeWorker {
         }
     }
 
-    /** PENDING → QUEUED: render each student's email and hand the batch to notification-service. */
+    /** PENDING → QUEUED: render each student's email and hand the batch to notification-service, one university at a time. */
     int dispatch() {
         Integer n = tx.execute(s -> {
             List<WelcomeRepository.Open> open = repo.lockPending(BATCH);
             Map<UUID, List<WelcomeRepository.Open>> byTenant = open.stream().collect(Collectors.groupingBy(WelcomeRepository.Open::tenantId));
             Instant now = clock.instant();
-            byTenant.forEach((tenant, list) -> TenantContext.runAs(tenant, () -> {
-                Map<UUID, Student> found = repo.students(tenant, list.stream().map(WelcomeRepository.Open::studentId).toList()).stream()
-                        .collect(Collectors.toMap(Student::getId, x -> x));
-                Map<UUID, WelcomeRepository.SendText> sendRows = repo.sendTexts(tenant, list.stream().map(WelcomeRepository.Open::sendId).distinct().toList());
-                AcademicLookup lookup = academic.lookup();
-                String portal = tenants.portalUrl();
-                NotificationDtos.TenantLook look = tenants.look();
-                List<WelcomeRepository.Open> going = new ArrayList<>();
-                List<NotificationDtos.Message> messages = new ArrayList<>();
-                List<Object[]> updates = new ArrayList<>();
-                for (WelcomeRepository.Open d : list) {
-                    Student st = found.get(d.studentId());
-                    WelcomeRepository.SendText send = sendRows.get(d.sendId());
-                    if (st == null || send == null || st.getEmail() == null) {
-                        updates.add(new Object[]{"SKIPPED_NO_EMAIL", null, "No email on record", Timestamp.from(now), d.id()});
-                        continue;
-                    }
-                    if (st.getStatus() == Student.Status.ACTIVE || st.getStatus() == Student.Status.SUSPENDED) {
-                        updates.add(new Object[]{"FAILED", null, st.getStatus() == Student.Status.ACTIVE ? "Already active" : "Suspended", Timestamp.from(now), d.id()});
-                        continue;
-                    }
-                    String subject = "REMINDER".equals(send.kind()) ? "Reminder: " + send.subject() : send.subject();
-                    messages.add(welcome.message(st, subject, send.body(), lookup, portal, look));
-                    going.add(d);
+            for (Map.Entry<UUID, List<WelcomeRepository.Open>> entry : byTenant.entrySet()) {
+                // One university that cannot be served (deleted, or a lookup failing) must not hold up every other university's emails:
+                // its deliveries stay PENDING and are tried again on the next tick.
+                try {
+                    TenantContext.runAs(entry.getKey(), () -> dispatchTenant(entry.getKey(), entry.getValue(), now));
+                } catch (Exception e) {
+                    log.warn("Welcome worker: university {} skipped this round: {}", entry.getKey(), e.getMessage());
                 }
-                List<UUID> ids = notifications.sendAll(messages);
-                List<UUID> invited = new ArrayList<>();
-                for (int i = 0; i < going.size(); i++) {
-                    UUID id = i < ids.size() ? ids.get(i) : null;
-                    updates.add(id == null ? new Object[]{"FAILED", null, "No email template", Timestamp.from(now), going.get(i).id()}
-                            : new Object[]{"QUEUED", id, null, Timestamp.from(now), going.get(i).id()});
-                    if (id != null) invited.add(going.get(i).studentId());
-                }
-                repo.setStatus(updates);
-                repo.markInvited(tenant, invited, now);
-            }));
+            }
             return open.size();
         });
         return n == null ? 0 : n;
     }
 
-    /** QUEUED → SENT / FAILED / SKIPPED_TEST_ADDRESS, from notification-service. */
+    /** Renders one university's waiting deliveries and hands them to notification-service. */
+    private void dispatchTenant(UUID tenant, List<WelcomeRepository.Open> list, Instant now) {
+        Map<UUID, Student> found = repo.students(tenant, list.stream().map(WelcomeRepository.Open::studentId).toList()).stream()
+                .collect(Collectors.toMap(Student::getId, x -> x));
+        Map<UUID, WelcomeRepository.SendText> sendRows = repo.sendTexts(tenant, list.stream().map(WelcomeRepository.Open::sendId).distinct().toList());
+        AcademicLookup lookup = academic.lookup();
+        String portal = tenants.portalUrl();
+        NotificationDtos.TenantLook look = tenants.look();
+        List<WelcomeRepository.Open> going = new ArrayList<>();
+        List<NotificationDtos.Message> messages = new ArrayList<>();
+        List<Object[]> updates = new ArrayList<>();
+        for (WelcomeRepository.Open d : list) {
+            Student st = found.get(d.studentId());
+            WelcomeRepository.SendText send = sendRows.get(d.sendId());
+            if (st == null || send == null || st.getEmail() == null) {
+                updates.add(new Object[]{"SKIPPED_NO_EMAIL", null, "No email on record", Timestamp.from(now), d.id()});
+                continue;
+            }
+            if (st.getStatus() == Student.Status.ACTIVE || st.getStatus() == Student.Status.SUSPENDED) {
+                updates.add(new Object[]{"FAILED", null, st.getStatus() == Student.Status.ACTIVE ? "Already active" : "Suspended", Timestamp.from(now), d.id()});
+                continue;
+            }
+            String subject = "REMINDER".equals(send.kind()) ? "Reminder: " + send.subject() : send.subject();
+            messages.add(welcome.message(st, subject, send.body(), lookup, portal, look));
+            going.add(d);
+        }
+        List<UUID> ids = notifications.sendAll(messages);
+        List<UUID> invited = new ArrayList<>();
+        for (int i = 0; i < going.size(); i++) {
+            UUID id = i < ids.size() ? ids.get(i) : null;
+            updates.add(id == null ? new Object[]{"FAILED", null, "No email template", Timestamp.from(now), going.get(i).id()}
+                    : new Object[]{"QUEUED", id, null, Timestamp.from(now), going.get(i).id()});
+            if (id != null) invited.add(going.get(i).studentId());
+        }
+        repo.setStatus(updates);
+        repo.markInvited(tenant, invited, now);
+    }
+
+    /** QUEUED → SENT / FAILED / SKIPPED_TEST_ADDRESS, from notification-service, one university at a time. */
     void sync() {
         tx.executeWithoutResult(s -> {
             List<WelcomeRepository.Open> open = repo.lockQueued(2000);
             Instant now = clock.instant();
-            open.stream().collect(Collectors.groupingBy(WelcomeRepository.Open::tenantId)).forEach((tenant, list) -> TenantContext.runAs(tenant, () -> {
-                Map<UUID, WelcomeRepository.Open> byMessage = list.stream().filter(d -> d.messageId() != null)
-                        .collect(Collectors.toMap(WelcomeRepository.Open::messageId, d -> d, (a, b) -> a));
-                List<Object[]> updates = new ArrayList<>();
-                for (var st : notifications.status(new ArrayList<>(byMessage.keySet()))) {
-                    WelcomeRepository.Open d = byMessage.get(st.id());
-                    if (d == null) continue;
-                    switch (st.status()) {
-                        case "SENT" -> updates.add(new Object[]{"SENT", null, null, Timestamp.from(now), d.id()});
-                        case "FAILED" -> updates.add(new Object[]{"FAILED", null, st.error() == null ? "Could not be delivered" : cut(st.error()), Timestamp.from(now), d.id()});
-                        case "SKIPPED" -> updates.add(new Object[]{"SKIPPED_TEST_ADDRESS", null, st.error() == null ? "Not sent: test address" : cut(st.error()), Timestamp.from(now), d.id()});
-                        default -> { }
-                    }
+            Map<UUID, List<WelcomeRepository.Open>> byTenant = open.stream().collect(Collectors.groupingBy(WelcomeRepository.Open::tenantId));
+            for (Map.Entry<UUID, List<WelcomeRepository.Open>> entry : byTenant.entrySet()) {
+                try {
+                    TenantContext.runAs(entry.getKey(), () -> syncTenant(entry.getValue(), now));
+                } catch (Exception e) {
+                    log.warn("Welcome worker: university {} not synced this round: {}", entry.getKey(), e.getMessage());
                 }
-                repo.setStatus(updates);
-            }));
+            }
         });
+    }
+
+    /** Reads back what happened to one university's handed-over deliveries. */
+    private void syncTenant(List<WelcomeRepository.Open> list, Instant now) {
+        Map<UUID, WelcomeRepository.Open> byMessage = list.stream().filter(d -> d.messageId() != null)
+                .collect(Collectors.toMap(WelcomeRepository.Open::messageId, d -> d, (a, b) -> a));
+        List<Object[]> updates = new ArrayList<>();
+        for (var st : notifications.status(new ArrayList<>(byMessage.keySet()))) {
+            WelcomeRepository.Open d = byMessage.get(st.id());
+            if (d == null) continue;
+            switch (st.status()) {
+                case "SENT" -> updates.add(new Object[]{"SENT", null, null, Timestamp.from(now), d.id()});
+                case "FAILED" -> updates.add(new Object[]{"FAILED", null, st.error() == null ? "Could not be delivered" : cut(st.error()), Timestamp.from(now), d.id()});
+                case "SKIPPED" -> updates.add(new Object[]{"SKIPPED_TEST_ADDRESS", null, st.error() == null ? "Not sent: test address" : cut(st.error()), Timestamp.from(now), d.id()});
+                default -> { }
+            }
+        }
+        repo.setStatus(updates);
     }
 
     /** "Remind anyone who has not activated after 3 days": one more email, once. */
