@@ -1,6 +1,8 @@
 package com.odel.student.client;
 
 import com.odel.common.internal.InternalClient;
+import org.springframework.http.HttpStatus;
+import com.odel.common.ApiException;
 import com.odel.common.tenancy.TenantContext;
 import com.odel.student.dto.NotificationDtos.TenantLook;
 import com.odel.student.dto.TenantDtos.TenantView;
@@ -23,6 +25,19 @@ public class TenantClient {
 
     public TenantView tenant() {
         return cached().tenant();
+    }
+
+    /** False when tenant-service no longer knows this university (it was deleted). Other failures are thrown as they are. */
+    public boolean exists() {
+        try {
+            cached();
+            return true;
+        } catch (ApiException e) {
+            if (e.status() == HttpStatus.NOT_FOUND) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     public String portalUrl() {

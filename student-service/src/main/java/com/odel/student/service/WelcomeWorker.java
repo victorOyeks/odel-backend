@@ -79,13 +79,20 @@ public class WelcomeWorker {
             Map<UUID, List<WelcomeRepository.Open>> byTenant = open.stream().collect(Collectors.groupingBy(WelcomeRepository.Open::tenantId));
             Instant now = clock.instant();
             for (Map.Entry<UUID, List<WelcomeRepository.Open>> entry : byTenant.entrySet()) {
-                // One university that cannot be served (deleted, or a lookup failing) must not hold up every other university's emails:
-                // its deliveries stay PENDING, go to the back of the queue and are tried again later.
+                // One university that cannot be served must not hold up every other university's emails.
+                // A deleted university's deliveries are closed for good; any other failure goes to the back of the queue.
+                UUID tenant = entry.getKey();
+                List<WelcomeRepository.Open> deliveries = entry.getValue();
                 try {
-                    TenantContext.runAs(entry.getKey(), () -> dispatchTenant(entry.getKey(), entry.getValue(), now));
+                    TenantContext.runAs(tenant, () -> dispatchTenant(tenant, deliveries, now));
                 } catch (Exception e) {
-                    log.warn("Welcome worker: university {} skipped this round: {}", entry.getKey(), e.getMessage());
-                    repo.setStatus(backOfQueue(entry.getValue(), "PENDING", now));
+                    if (universityGone(tenant)) {
+                        log.info("Welcome worker: university {} no longer exists; {} waiting welcome emails closed", tenant, deliveries.size());
+                        repo.setStatus(closedForGone(deliveries, now));
+                    } else {
+                        log.warn("Welcome worker: university {} skipped this round: {}", tenant, e.getMessage());
+                        repo.setStatus(backOfQueue(deliveries, "PENDING", now));
+                    }
                 }
             }
             return open.size();
@@ -138,11 +145,17 @@ public class WelcomeWorker {
             Instant now = clock.instant();
             Map<UUID, List<WelcomeRepository.Open>> byTenant = open.stream().collect(Collectors.groupingBy(WelcomeRepository.Open::tenantId));
             for (Map.Entry<UUID, List<WelcomeRepository.Open>> entry : byTenant.entrySet()) {
+                UUID tenant = entry.getKey();
+                List<WelcomeRepository.Open> deliveries = entry.getValue();
                 try {
-                    TenantContext.runAs(entry.getKey(), () -> syncTenant(entry.getValue(), now));
+                    TenantContext.runAs(tenant, () -> syncTenant(deliveries, now));
                 } catch (Exception e) {
-                    log.warn("Welcome worker: university {} not synced this round: {}", entry.getKey(), e.getMessage());
-                    repo.setStatus(backOfQueue(entry.getValue(), "QUEUED", now));
+                    if (universityGone(tenant)) {
+                        repo.setStatus(closedForGone(deliveries, now));
+                    } else {
+                        log.warn("Welcome worker: university {} not synced this round: {}", tenant, e.getMessage());
+                        repo.setStatus(backOfQueue(deliveries, "QUEUED", now));
+                    }
                 }
             }
         });
@@ -172,6 +185,25 @@ public class WelcomeWorker {
             Instant now = clock.instant();
             for (WelcomeRepository.Due due : repo.remindersDue(now)) repo.startReminder(due.tenantId(), due.id(), now);
         });
+    }
+
+    /** True only when tenant-service says the university does not exist; a lookup that fails for another reason is not "gone". */
+    private boolean universityGone(UUID tenant) {
+        try {
+            boolean exists = TenantContext.runAs(tenant, () -> tenants.exists());
+            return !exists;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** A deleted university's deliveries end as FAILED, so they are never picked again and their send can finish. */
+    static List<Object[]> closedForGone(List<WelcomeRepository.Open> deliveries, Instant now) {
+        List<Object[]> updates = new ArrayList<>();
+        for (WelcomeRepository.Open delivery : deliveries) {
+            updates.add(new Object[]{"FAILED", null, "University no longer exists", Timestamp.from(now), delivery.id()});
+        }
+        return updates;
     }
 
     /** The same status with a new time, so these deliveries are picked after everyone else's next round. */
