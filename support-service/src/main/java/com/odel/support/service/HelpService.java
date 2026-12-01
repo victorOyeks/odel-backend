@@ -159,7 +159,11 @@ public class HelpService {
         article.setUpdatedAt(now);
         articles.save(article);
         audit(caller, article, "HELP_ARTICLE_CREATED", "Help article \"" + article.getTitle() + "\" written");
-        return view(article, caller, "Article saved");
+        String message = "Draft saved";
+        if (article.getStatus() == Article.Status.PUBLISHED) {
+            message = "Article published";
+        }
+        return view(article, caller, message);
     }
 
     @Transactional
