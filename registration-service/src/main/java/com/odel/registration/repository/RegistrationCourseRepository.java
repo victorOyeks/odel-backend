@@ -20,4 +20,7 @@ public interface RegistrationCourseRepository extends JpaRepository<Registration
 
     @Query("select count(c) > 0 from RegistrationCourse c where c.carryOverId = ?1")
     boolean usesCarryOver(UUID carryOverId);
+
+    @Query("select distinct c.carryOverId from RegistrationCourse c where c.carryOverId in ?1")
+    List<UUID> carryOversInUse(Collection<UUID> carryOverIds);
 }

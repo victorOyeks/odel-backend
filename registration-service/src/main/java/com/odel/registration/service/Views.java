@@ -6,6 +6,7 @@ import com.odel.registration.dto.RegistrationDtos.*;
 import com.odel.registration.dto.RequestDtos.*;
 import com.odel.registration.dto.StaffDtos.CarryOverView;
 import com.odel.registration.entity.*;
+import com.odel.registration.repository.RegistrationCourseRepository;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -123,8 +124,25 @@ public final class Views {
         return fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
     }
 
-    public static CarryOverView carryOver(CarryOver c) {
+    /** A student's carry-overs, each saying whether it is on a submitted registration (then it cannot be removed). One query. */
+    public static List<CarryOverView> carryOvers(List<CarryOver> found, RegistrationCourseRepository registrationCourses) {
+        List<UUID> ids = new ArrayList<>();
+        for (CarryOver carryOver : found) {
+            ids.add(carryOver.getId());
+        }
+        Set<UUID> onRegistration = new HashSet<>();
+        if (!ids.isEmpty()) {
+            onRegistration.addAll(registrationCourses.carryOversInUse(ids));
+        }
+        List<CarryOverView> views = new ArrayList<>();
+        for (CarryOver carryOver : found) {
+            views.add(carryOver(carryOver, onRegistration.contains(carryOver.getId())));
+        }
+        return views;
+    }
+
+    public static CarryOverView carryOver(CarryOver c, boolean onRegistration) {
         return new CarryOverView(c.getId(), c.getStudentId(), c.getCourseId(), c.getCourseCode(), c.getCourseTitle(), c.getUnits(), c.getSemester(),
-                c.getFromSession(), c.getSource().name(), c.getStatus().name(), c.getCreatedAt(), c.getCreatedByName());
+                c.getFromSession(), c.getSource().name(), c.getStatus().name(), c.getCreatedAt(), c.getCreatedByName(), onRegistration);
     }
 }

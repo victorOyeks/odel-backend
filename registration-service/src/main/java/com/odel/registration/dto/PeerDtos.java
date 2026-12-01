@@ -46,6 +46,9 @@ public final class PeerDtos {
     // ---- identity-service ----
     public record StaffView(UUID id, String fullName, String email) {}
 
+    /** One person from identity's staff list (GET /internal/staff?role=…). */
+    public record StaffMember(UUID id, String fullName, String email, String status) {}
+
     // ---- tenant-service ----
     public record TenantView(UUID id, String kind, String slug, String name, String shortName, String googleDomain, String status,
                              String primaryColor, String accentColor, String portalUrl, String logoUrl) {}

@@ -37,8 +37,9 @@ public final class StaffDtos {
     public record RulesUpdate(UUID semesterId, LocalDate changesCloseOn, FeeRules fee, UUID programmeId, List<LevelRule> levels) {}
 
     // ---- carry-overs ----
+    /** onRegistration: the carry-over is on a submitted registration, so it cannot be removed. */
     public record CarryOverView(UUID id, UUID studentId, UUID courseId, String code, String title, int units, int semester, String fromSession,
-                                String source, String status, Instant createdAt, String createdBy) {}
+                                String source, String status, Instant createdAt, String createdBy, boolean onRegistration) {}
 
     public record CarryOvers(List<CarryOverView> items) {}
 

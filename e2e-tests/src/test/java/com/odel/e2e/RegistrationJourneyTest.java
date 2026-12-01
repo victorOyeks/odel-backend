@@ -352,6 +352,23 @@ class RegistrationJourneyTest {
         assertThat(mail).isNotNull();
         assertThat(mail.get("body").asText()).contains("7 courses, 18 units").contains(slipPrefix + "0153").contains("CSC 103");
         assertThat(ngoziB.send("DELETE", "/api/v1/registration/carry-overs/" + carryOverId, null, null).status()).as("on a registration").isEqualTo(409);
+        boolean onRegistration = false;
+        for (JsonNode carry : ok(ngoziB.get("/api/v1/registration/carry-overs?studentId=" + adeolaId), 200).get("items")) {
+            if (carry.get("id").asText().equals(carryOverId)) {
+                onRegistration = carry.get("onRegistration").asBoolean();
+            }
+        }
+        assertThat(onRegistration).as("the list says it is on her registration, so the page hides Remove").isTrue();
+
+        // Importing a carry-over she already has: skipped, and the row says why.
+        String csv = "matric_number,course_code,from_session\nWU/ODL/24/0153,CSC 103," + (firstYear - 1) + "/" + firstYear + "\n";
+        JsonNode link = ok(ngoziB.post("/api/v1/registration/uploads", Map.of("fileName", "carry.csv", "contentType", "text/csv", "size", csv.length())), 200);
+        assertThat(ngoziB.send("PUT", link.get("uploadUrl").asText(), csv, "text/csv").status()).isEqualTo(200);
+        JsonNode imported = ok(ngoziB.post("/api/v1/registration/carry-overs/imports", Map.of("key", link.get("key").asText(), "fileName", "carry.csv")), 200);
+        assertThat(imported.get("added").asInt()).isZero();
+        assertThat(imported.get("skipped").asInt()).isEqualTo(1);
+        assertThat(imported.at("/problems/0/row").asInt()).isEqualTo(2);
+        assertThat(imported.at("/problems/0/message").asText()).isEqualTo("carry-over already exists");
     }
 
     // ------------------------------------------------------------------ late registration: approved and declined
@@ -388,6 +405,15 @@ class RegistrationJourneyTest {
                 .get("error").asText()).isEqualTo("request_pending");
         assertThat(ok(bayo.get("/api/v1/registration/me"), 200).at("/blocked/code").asText()).isEqualTo("late_request_pending");
         assertThat(email(ade, "late registration request from Bayo Adewale", 30)).as("Mrs Ade is told").isNotNull();
+        assertThat(email(ade, "late registration request from Bayo Adewale", 30).get("body").asText())
+                .as("the email opens the request").contains("/staff/registration/requests?id=" + bayoLateId);
+        String bellLink = "";
+        for (JsonNode n : ok(adeB.get("/api/v1/notifications"), 200).get("items")) {
+            if (n.get("type").asText().equals("registration.request_new")) {
+                bellLink = n.get("link").asText();
+            }
+        }
+        assertThat(bellLink).as("her bell opens the request (A-03c)").isEqualTo("/staff/registration/requests?id=" + bayoLateId);
 
         chidiLateId = ok(chidi.post("/api/v1/registration/me/late-requests", Map.of("reasonCategory", "WORK", "reason", "I travelled for work and missed the window.")), 201)
                 .get("id").asText();

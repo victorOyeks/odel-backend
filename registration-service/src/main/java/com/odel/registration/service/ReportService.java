@@ -155,7 +155,7 @@ public class ReportService {
         var view = reg == null ? null : registration.view(reg, c.today(), true);
         var reqs = tx.execute(t -> c.none() ? requests.allForStudent(studentId) : requests.forStudent(studentId, c.semesterId()));
         var requestViews = reqs.stream().map(requestService::view).toList();
-        var carry = tx.execute(t -> carryOvers.forStudent(studentId)).stream().map(Views::carryOver).toList();
+        var carry = tx.execute(t -> Views.carryOvers(carryOvers.forStudent(studentId), courses));
         return new StudentRegistration(RegistrationService.studentView(s), view, requestViews, carry);
     }
 

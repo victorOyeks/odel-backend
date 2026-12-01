@@ -239,7 +239,10 @@ public class RequestService {
         });
     }
 
-    /** The coordinator of the student's centre hears of the request (none = it waits in the ODeL office queue, A-03e). */
+    /**
+     * The coordinator of the student's centre hears of the request. A centre with no coordinator sends it to the ODeL office
+     * queue (A-03e), so the ODeL admins hear of it instead.
+     */
     private void tellCoordinator(RegistrationRequest r, String kindLabel, String summary) {
         Optional<UUID> coordinator;
         try {
@@ -247,22 +250,60 @@ public class RequestService {
         } catch (RuntimeException e) {
             return;
         }
-        if (coordinator.isEmpty()) return;
+        if (coordinator.isEmpty()) {
+            tellOdelOffice(r, kindLabel, summary);
+            return;
+        }
         PeerDtos.StaffView staff;
         try {
             staff = identity.staff(coordinator.get());
         } catch (RuntimeException e) {
             return;
         }
+        sendRequestNew(r, staff.id(), staff.email(), staff.fullName(), kindLabel, summary);
+    }
+
+    /** Every active ODeL admin hears of a request from a centre with no coordinator. */
+    private void tellOdelOffice(RegistrationRequest r, String kindLabel, String summary) {
+        List<PeerDtos.StaffMember> admins;
+        try {
+            admins = identity.odelAdmins();
+        } catch (RuntimeException e) {
+            return;
+        }
+        for (PeerDtos.StaffMember admin : activeAdmins(admins)) {
+            sendRequestNew(r, admin.id(), admin.email(), admin.fullName(), kindLabel, summary);
+        }
+    }
+
+    /** The ODeL admins who can act on a request: a suspended admin is not told. */
+    static List<PeerDtos.StaffMember> activeAdmins(List<PeerDtos.StaffMember> admins) {
+        List<PeerDtos.StaffMember> active = new ArrayList<>();
+        for (PeerDtos.StaffMember admin : admins) {
+            if (admin.id() != null && !"SUSPENDED".equals(admin.status())) {
+                active.add(admin);
+            }
+        }
+        return active;
+    }
+
+    /** The bell and the email open the request itself (A-03c), not only the queue. */
+    private void sendRequestNew(RegistrationRequest r, UUID userId, String email, String fullName, String kindLabel, String summary) {
+        String link = requestLink(r.getId());
         Map<String, Object> v = new HashMap<>();
-        v.put("fullName", staff.fullName());
+        v.put("fullName", fullName);
         v.put("studentName", r.getStudentName());
         v.put("matricNumber", r.getMatricNumber());
         v.put("kindLabel", kindLabel);
         v.put("centreName", r.getCentreName() == null ? "" : r.getCentreName());
         v.put("summary", summary);
-        v.put("queueUrl", tenants.portal() + "/staff/registration/approvals");
-        notifications.send(new PeerDtos.Message(staff.id(), staff.email(), "registration.request_new", v, "/staff/registration/approvals", tenants.look()));
+        v.put("queueUrl", tenants.portal() + link);
+        notifications.send(new PeerDtos.Message(userId, email, "registration.request_new", v, link, tenants.look()));
+    }
+
+    /** The staff page that opens one request: Approvals with the request selected. */
+    static String requestLink(UUID requestId) {
+        return "/staff/registration/requests?id=" + requestId;
     }
 
     // ---------------------------------------------------------------- the student's own requests

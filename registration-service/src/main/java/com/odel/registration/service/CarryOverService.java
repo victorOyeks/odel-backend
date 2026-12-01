@@ -35,6 +35,8 @@ import java.util.stream.Collectors;
 @Service
 public class CarryOverService {
     public static final List<String> COLUMNS = List.of("matric_number", "course_code", "from_session");
+    /** An import row for a carry-over the student already has open (or that the file repeats): skipped and listed. */
+    static final String ALREADY_EXISTS = "carry-over already exists";
 
     private final CarryOverRepository carryOvers;
     private final RegistrationCourseRepository regCourses;
@@ -65,7 +67,8 @@ public class CarryOverService {
         Access.require(cu, Role.ODEL_ADMIN, Role.ODEL_DIRECTOR);
         if (studentId == null) throw ApiException.badRequest("invalid", "Choose a student.");
         students.byId(studentId);
-        return new CarryOvers(tx.execute(t -> carryOvers.forStudent(studentId)).stream().map(Views::carryOver).toList());
+        List<CarryOverView> items = tx.execute(t -> Views.carryOvers(carryOvers.forStudent(studentId), regCourses));
+        return new CarryOvers(items);
     }
 
     public CarryOverView add(CurrentUser cu, CarryOverIn in) {
@@ -89,9 +92,10 @@ public class CarryOverService {
             audit.record(new AuditService.Entry(TenantContext.require(), actor, "CARRY_OVER_ADDED", "carry_over", co.getId(),
                     actor.name() + " recorded " + c.code() + " as a carry-over for " + s.fullName() + " (" + s.matricNumber() + ")", null, null));
         });
-        return Views.carryOver(co);
+        return Views.carryOver(co, false);
     }
 
+    /** Removes a carry-over, unless it is already on the student's submitted registration. */
     public void remove(CurrentUser cu, UUID id) {
         Access.require(cu, Role.ODEL_ADMIN);
         AuditService.Actor actor = actors.actor(cu);
@@ -146,8 +150,14 @@ public class CarryOverService {
             CourseInfo c = courseCache.computeIfAbsent(norm, k -> k.isEmpty() ? null : academic.courseByCode(k).stream().findFirst().orElse(null));
             if (c == null) { problems.add(new ImportProblem(r.number(), "Course " + (code.isEmpty() ? "(empty)" : code) + " is not in the catalogue")); continue; }
             if (!session.isEmpty() && !session.matches("\\d{4}/\\d{4}")) { problems.add(new ImportProblem(r.number(), "Write the session as 2025/2026")); continue; }
-            if (!seen.add(s.id() + "/" + c.id())) continue;
-            if (tx.execute(t -> carryOvers.open(s.id(), c.id()).isPresent())) continue;
+            if (!seen.add(s.id() + "/" + c.id())) {
+                problems.add(new ImportProblem(r.number(), ALREADY_EXISTS));
+                continue;
+            }
+            if (tx.execute(t -> carryOvers.open(s.id(), c.id()).isPresent())) {
+                problems.add(new ImportProblem(r.number(), ALREADY_EXISTS));
+                continue;
+            }
             toAdd.add(build(s, c, session.isEmpty() ? null : session, CarryOver.Source.IMPORT, actor.name()));
         }
         tx.executeWithoutResult(t -> {

@@ -172,7 +172,8 @@ A request:
    Fri 26 Feb. Contact your study centre."), `409 already_registered`, `409 request_pending` ("You already asked; the decision will
    come by email."), `400 invalid` (`fields.reason` 10–1000 characters, `fields.reasonCategory`, `fields.attachment` "Upload the file
    again." when the key is not this student's upload or is missing from storage). The coordinator of the student's centre is told
-   (`registration.request_new`; when the centre has no coordinator the request waits in the ODeL office queue, A-03e).
+   (`registration.request_new`; when the centre has no coordinator the request waits in the ODeL office queue, A-03e, and every
+   active ODeL admin gets the email and the bell instead). The bell and the email open the request: `/staff/registration/requests?id={requestId}`.
 3. Approved → the student gets `registration.late_approved` ("approved by Mrs Bisi Ade on 20 Feb. Register by Fri 26 Feb") and
    `GET /registration/me` shows `canRegister:true`, `window.registerBy` = the request's `registerBy` (the late close date, or three days
    after the decision if it came after the late close). Declined → `registration.late_declined` with the note; she may ask again.
@@ -256,12 +257,14 @@ closes (26 Feb)."). Defaults (never saved): 15 to 20 units and up to 3 electives
 
 ## 7. Carry-overs (until B6 results produce them)
 
-- `GET /registration/carry-overs?studentId=` → `{"items":[{"id","studentId","courseId","code","title","units","semester":1,"fromSession":"2025/2026","source":"ADMIN|IMPORT|RESULTS","status":"OPEN|CLEARED","createdAt","createdBy"}]}`.
+- `GET /registration/carry-overs?studentId=` → `{"items":[{"id","studentId","courseId","code","title","units","semester":1,"fromSession":"2025/2026","source":"ADMIN|IMPORT|RESULTS","status":"OPEN|CLEARED","createdAt","createdBy","onRegistration":false}]}`
+  (`onRegistration`: it is on a submitted registration, so it cannot be removed; the page shows no Remove).
 - `POST /registration/carry-overs` `{"studentId","courseCode":"CSC 103","fromSession":"2025/2026"}` → `201`. `404` unknown student; `400 fields.courseCode` "CSC 999 is not in the catalogue."; `409 already_open`.
 - `DELETE /registration/carry-overs/{id}` → `204` (not once it is on a submitted registration: `409 in_use`).
 - Import: `POST /registration/uploads` `{"fileName","contentType":"text/csv","size"}` → presigned PUT (CSV, 5 MB); then
   `POST /registration/carry-overs/imports` `{"key","fileName"}` → `{"totalRows":40,"added":38,"skipped":2,"problems":[{"row":7,"message":"Matric number WU/ODL/24/9999 not found"}]}`
-  (good rows saved at once; rows already open are skipped silently). Template `GET /registration/carry-overs/template.csv`: `matric_number,course_code,from_session`.
+  (good rows saved at once; a row for a carry-over the student already has open, or repeated in the file, is skipped and listed:
+  `{"row":3,"message":"carry-over already exists"}`). Template `GET /registration/carry-overs/template.csv`: `matric_number,course_code,from_session`.
 - Admin only (`ODEL_ADMIN`; director may read). Audited `CARRY_OVER_ADDED`, `CARRY_OVER_REMOVED`, `CARRY_OVERS_IMPORTED`.
 
 ---
@@ -339,7 +342,7 @@ Email and bell (`IN_APP`) for each; variables in `{{…}}`:
 | `registration.late_declined` | student | `firstName, semesterLabel, decidedBy, note, requestUrl` |
 | `registration.change_approved` | student | `firstName, semesterLabel, changeSummary, decidedBy, totalUnits, slipUrl` |
 | `registration.change_declined` | student | `firstName, semesterLabel, changeSummary, decidedBy, note, requestUrl` |
-| `registration.request_new` | coordinator | `fullName, studentName, matricNumber, kindLabel, centreName, summary, queueUrl` |
+| `registration.request_new` | coordinator (no coordinator: the ODeL admins) | `fullName, studentName, matricNumber, kindLabel, centreName, summary, queueUrl` |
 | `student.centre_moved` | student | `firstName, fromCentre, toCentre, effectiveOn, reason, centrePhone` |
 | `staff.centre_move` | coordinators | `fullName, studentName, matricNumber, fromCentre, toCentre, effectiveOn, direction` ("joins your centre" / "leaves your centre") |
 
