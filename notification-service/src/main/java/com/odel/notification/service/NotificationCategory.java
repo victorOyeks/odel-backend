@@ -7,25 +7,31 @@ import java.util.List;
  * The bell always works; the email of a category can be turned off, except payments and sign-in/security, which always go.
  */
 public enum NotificationCategory {
-    LIVE_CLASSES("Live classes", "Reminders, new, moved and cancelled classes, and recordings", true, List.of("live.")),
-    DEADLINES("Deadlines and assessments", "Quizzes, assignments, marks and extensions", true, List.of("assessment.")),
-    ANNOUNCEMENTS("Announcements", "Course announcements and sessions at your study centre", true, List.of("content.", "centre.session_")),
-    FORUM("Forum replies", "Replies in threads you follow, and notes from the moderators", true, List.of("forum.")),
-    SUPPORT("Support tickets", "Replies, questions and changes on your tickets", true, List.of("support.")),
-    RESULTS("Results, registration and exams", "Results, course registration, exam slips and changes", true,
+    LIVE_CLASSES("Live classes", "Live class emails", "Reminders, new, moved and cancelled classes, and recordings", true, List.of("live.")),
+    DEADLINES("Deadlines and assessments", "Deadline and assessment emails", "Quizzes, assignments, marks and extensions", true, List.of("assessment.")),
+    ANNOUNCEMENTS("Announcements", "Announcement emails", "Course announcements and sessions at your study centre", true,
+            List.of("content.", "centre.session_")),
+    FORUM("Forum replies", "Forum reply emails", "Replies in threads you follow, and notes from the moderators", true, List.of("forum.")),
+    SUPPORT("Support tickets", "Support ticket emails", "Replies, questions and changes on your tickets", true, List.of("support.")),
+    RESULTS("Results, registration and exams", "Results, registration and exam emails", "Results, course registration, exam slips and changes", true,
             List.of("results.", "registration.", "exam.", "cbt.")),
-    MESSAGES("Messages from your centre and facilitator", "Messages your coordinator, facilitator or the ODeL office send you", true,
+    MESSAGES("Messages from your centre and facilitator", "Emails from your centre and facilitator",
+            "Messages your coordinator, facilitator or the ODeL office send you", true,
             List.of("centre.message", "centre.change_")),
-    PAYMENTS("Payments", "Receipts, refunds and reversals", false, List.of("payment.")),
-    ACCOUNT("Sign-in and security", "Codes, password changes and your account", false, List.of("student.", "staff.", "console."));
+    PAYMENTS("Payments", "Payment emails", "Receipts, refunds and reversals", false, List.of("payment.")),
+    ACCOUNT("Sign-in and security", "Sign-in and security emails", "Codes, password changes and your account", false,
+            List.of("student.", "staff.", "console."));
 
     private final String label;
+    /** The emails of this row in a sentence: "Forum reply emails are off". */
+    private final String emailsName;
     private final String description;
     private final boolean emailCanBeTurnedOff;
     private final List<String> keyPrefixes;
 
-    NotificationCategory(String label, String description, boolean emailCanBeTurnedOff, List<String> keyPrefixes) {
+    NotificationCategory(String label, String emailsName, String description, boolean emailCanBeTurnedOff, List<String> keyPrefixes) {
         this.label = label;
+        this.emailsName = emailsName;
         this.description = description;
         this.emailCanBeTurnedOff = emailCanBeTurnedOff;
         this.keyPrefixes = keyPrefixes;
@@ -33,6 +39,10 @@ public enum NotificationCategory {
 
     public String label() {
         return label;
+    }
+
+    public String emailsName() {
+        return emailsName;
     }
 
     public String description() {

@@ -66,7 +66,10 @@ public class PreferenceService {
                 on conflict (tenant_id, user_id, category) do update set email = excluded.email, updated_at = excluded.updated_at""",
                 TenantContext.require(), userId, category.name(), email, Timestamp.from(clock.instant()));
         Preferences now = list(userId);
-        String message = category.label() + " emails are " + (email ? "on" : "off");
+        String message = category.emailsName() + " are off";
+        if (email) {
+            message = category.emailsName() + " are on";
+        }
         return new Preferences(now.items(), now.note(), message);
     }
 

@@ -598,7 +598,7 @@ class SupportJourneyTest {
         assertThat(settings.get("items").size()).isEqualTo(9);
         assertThat(error(put(adeola, "/api/v1/notifications/preferences", Map.of("category", "PAYMENTS", "email", false)), 409)).isEqualTo("cannot_turn_off");
         JsonNode off = ok(put(adeola, "/api/v1/notifications/preferences", Map.of("category", "FORUM", "email", false)), 200);
-        assertThat(off.get("message").asText()).isEqualTo("Forum replies emails are off");
+        assertThat(off.get("message").asText()).isEqualTo("Forum reply emails are off");
 
         int bellsBefore = bells(adeola, "New reply · Why does my delete fail");
         ok(belloB.post("/api/v1/support/forums/threads/" + adeolaThread + "/posts", Map.of("body", "Also check the case where the list has one node.")), 201);
