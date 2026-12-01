@@ -206,7 +206,8 @@ jobs:
           health_urls["results-service"]="http://127.0.0.1:9312/actuator/health"
           health_urls["centre-service"]="http://127.0.0.1:9313/actuator/health"
           health_urls["reporting-service"]="http://127.0.0.1:9314/actuator/health"
-          health_urls["assessment-service","support-service"]="http://127.0.0.1:9316/actuator/health"
+          health_urls["assessment-service"]="http://127.0.0.1:9316/actuator/health"
+          health_urls["support-service"]="http://127.0.0.1:9317/actuator/health"
 
           ordered=(
             tenant-service
