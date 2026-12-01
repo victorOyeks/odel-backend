@@ -94,6 +94,7 @@ jobs:
               - 'common/**'
             assessment-service:
               - 'assessment-service/**'
+              - 'common/**'
             support-service:
               - 'support-service/**'
               - 'common/**'
