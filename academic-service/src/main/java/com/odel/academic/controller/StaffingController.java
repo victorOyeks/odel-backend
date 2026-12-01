@@ -35,13 +35,13 @@ public class StaffingController {
 
     @PutMapping("/staffing/courses/{courseId}")
     public CourseRow course(CurrentUserArg.Holder cu, @PathVariable UUID courseId, @RequestBody CourseStaffIn body) {
-        Guard.write(cu.user());
+        Guard.staffingWrite(cu.user());
         return staffing.setCourse(courseId, body, identity.actor(cu.user()));
     }
 
     @PutMapping("/staffing/centres/{centreId}")
     public CentreRow centre(CurrentUserArg.Holder cu, @PathVariable UUID centreId, @RequestBody CentreStaffIn body) {
-        Guard.write(cu.user());
+        Guard.staffingWrite(cu.user());
         return staffing.setCentre(centreId, body, identity.actor(cu.user()));
     }
 
@@ -49,7 +49,7 @@ public class StaffingController {
     @GetMapping("/staffing/centres/{centreId}/check")
     public CoordinatorCheck checkCentre(CurrentUserArg.Holder cu, @PathVariable UUID centreId, @RequestParam UUID coordinatorId,
                                         @RequestParam(required = false) UUID sessionId) {
-        Guard.write(cu.user());
+        Guard.staffingWrite(cu.user());
         return coordinators.checkCentre(centreId, coordinatorId, sessionId);
     }
 

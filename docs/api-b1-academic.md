@@ -10,7 +10,8 @@ university's zone, Africa/Lagos), times ISO-8601 with offset.
 
 **Who may call:** everything here needs a signed-in staff session. Writes need the active role `ODEL_ADMIN`; reads also allow
 `ODEL_DIRECTOR` (and `GET /academic/sessions`, `GET /academic/structure`, `GET /academic/courses`, `GET /academic/centres`
-allow every staff role, because other screens need them). Anything else → `403 forbidden`. Ids from another university → `404`.
+allow every staff role, because other screens need them). Staffing writes (`PUT /academic/staffing/courses/{id}`, `…/centres/{id}`
+and the centre check) also allow `ODEL_DIRECTOR`, who reviews the next session's copied staffing in the B11 wizard. Anything else → `403 forbidden`. Ids from another university → `404`.
 
 ## Services and routes
 

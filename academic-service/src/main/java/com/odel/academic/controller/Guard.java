@@ -15,6 +15,14 @@ final class Guard {
         Access.require(cu, Role.ODEL_ADMIN);
     }
 
+    /**
+     * Who teaches and who coordinates: the ODeL admin, and the director too, who reviews the next session's copied staffing
+     * in the B11 wizard (its "Fix" links open Staffing); management may look but never change.
+     */
+    static void staffingWrite(CurrentUser cu) {
+        closeWrite(cu);
+    }
+
     /** Setup screens: the ODeL admin and the director. */
     static void read(CurrentUser cu) {
         Access.require(cu, Role.ODEL_ADMIN, Role.ODEL_DIRECTOR);
