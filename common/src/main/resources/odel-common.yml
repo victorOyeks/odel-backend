@@ -131,8 +131,8 @@ logging:
     root: INFO
     com.odel: INFO
   pattern:
-    # The request id ties a request's lines together (set by LoggingInterceptor).
-    level: "%5p [%X{reqId:-}]"
+    # Lagos time with its offset (2026-12-01T11:43:42.578+01:00), like the other apps on the server.
+    dateformat: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Africa/Lagos"
 
 ---
 spring:

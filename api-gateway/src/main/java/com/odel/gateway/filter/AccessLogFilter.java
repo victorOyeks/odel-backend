@@ -11,7 +11,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * One line per call through the gateway: method, path, status, time, the browser's host and the client address.
+ * One "Completed …" line per call through the gateway: method, path, status, time, the browser's host and the client address.
  * The services log the same call with the user and university; this one shows everything that came in, even what
  * never reached a service (unknown routes, a service restarting).
  */
@@ -31,7 +31,7 @@ public class AccessLogFilter implements GlobalFilter, Ordered {
             String host = req.getHeaders().getFirst(TenantHeaderFilter.HOST);
             String fwd = req.getHeaders().getFirst("X-Forwarded-For");
             String ip = fwd != null ? fwd.split(",")[0].trim() : req.getRemoteAddress() == null ? "-" : req.getRemoteAddress().getHostString();
-            String line = "<<< {} {} -> {} ({}ms) | host: {} | ip: {}";
+            String line = "Completed {} {} -> {} ({} ms) | host: {} | ip: {}";
             Object[] args = {req.getMethod(), path, code, System.currentTimeMillis() - start, host == null ? "-" : host, ip};
             if (code >= 500 || code == 0) log.error(line, args);
             else if (code >= 400) log.warn(line, args);

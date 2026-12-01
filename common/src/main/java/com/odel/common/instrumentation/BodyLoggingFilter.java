@@ -13,6 +13,13 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -23,15 +30,23 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingRequestWrapper;
 
 /**
- * Logs request bodies and error-response bodies so a failing call can be understood from the log
- * alone. On with {@code odel.logging.bodies=true} (env {@code ODEL_LOG_BODIES}); meant for dev and
- * staging. Any field whose name looks secret (pass, pin, token, otp, code, secret, card, pan, cvv, authorization,
- * id number, API/auth/private/webhook key, bank account number; any case, anywhere in the name) is masked, string or number; bodies are cut at 2 KB;
- * actuator, swagger, file uploads, webhooks (payment and video providers send card and personal data)
- * are never logged.
+ * Logs each request and its response so a call can be understood from the log alone:
  *
- * The response is not buffered: it streams to the client as usual and at most its first 2 KB are copied aside, and
- * only while the status is an error, which is all that is ever logged.
+ * <pre>
+ * REQUEST POST /api/v1/payments from 105.112.1.9 (via proxy: 127.0.0.1) | user: … | tenant: …
+ * Headers: {Host=…, X-Real-IP=…, authorization=***}
+ * Body:
+ * { pretty JSON }
+ * RESPONSE Status: 201
+ * Body:
+ * { pretty JSON }
+ * </pre>
+ *
+ * On with {@code odel.logging.bodies=true} (env {@code ODEL_LOG_BODIES}); meant for dev and staging, never production.
+ * Secret-looking headers (authorization, cookies, internal key) and body fields (pass, pin, token, otp, code, secret, card,
+ * pan, cvv, id number, API/auth/private/webhook key, bank account number; any case, anywhere in the name) are masked.
+ * Bodies are cut at 4 KB. Actuator, swagger, file uploads and webhooks (payment and video providers send card and personal
+ * data) are never logged. The response still streams to the client; only its first 4 KB are copied aside for the log.
  */
 @Slf4j
 @Component
@@ -39,7 +54,9 @@ import org.springframework.web.util.ContentCachingRequestWrapper;
 @ConditionalOnProperty(prefix = "odel.logging", name = "bodies", havingValue = "true")
 public class BodyLoggingFilter extends OncePerRequestFilter {
 
-    private static final int MAX = 2048;
+    private static final int MAX = 4096;
+    private static final ObjectMapper PRETTY = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+    private static final Set<String> SECRET_HEADERS = Set.of("authorization", "cookie", "set-cookie", "x-internal-key", "x-api-key", "proxy-authorization");
     /** A JSON key containing a secret-looking fragment, then its string or number value. */
     private static final Pattern SECRETS = Pattern.compile(
             "(\"[^\"]*(?:pass|pin|token|otp|code|secret|card|pan|cvv|authorization|idnumber|id_number|apikey|api_key|authkey|privatekey|webhookkey|accountnumber|account_number|account_no|nuban)[^\"]*\"\\s*:\\s*)"
@@ -61,7 +78,7 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         ContentCachingRequestWrapper req = new ContentCachingRequestWrapper(request, MAX);
-        ErrorBodyCapture res = new ErrorBodyCapture(response);
+        BodyCapture res = new BodyCapture(response);
         try {
             chain.doFilter(req, res);
         } finally {
@@ -69,18 +86,63 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
             // Logging must never break a response: whatever happens here (a body the masking can't handle, even an Error) is
             // dropped with a one-line note.
             try {
-                String reqBody = body(req.getContentAsByteArray(), req.getCharacterEncoding(), req.getContentLengthLong());
-                int status = res.getStatus();
-                String resBody = status >= 400 ? body(res.captured(), res.getCharacterEncoding(), res.total()) : "";
-                if (!reqBody.isEmpty() && !"GET".equals(request.getMethod())) {
-                    log.info("    body {} {}: {}", request.getMethod(), request.getRequestURI(), mask(reqBody));
-                }
-                if (!resBody.isEmpty()) {
-                    log.warn("    response {} {} -> {}: {}", request.getMethod(), request.getRequestURI(), status, mask(resBody));
-                }
+                logRequest(req);
+                logResponse(res);
             } catch (Throwable t) {
-                log.warn("    body of {} {} not logged: {}", request.getMethod(), request.getRequestURI(), t.getClass().getSimpleName());
+                log.warn("Body of {} {} not logged: {}", request.getMethod(), request.getRequestURI(), t.getClass().getSimpleName());
             }
+        }
+    }
+
+    private void logRequest(ContentCachingRequestWrapper req) {
+        Object user = req.getAttribute(RequestLoggingSupport.USER_ATTRIBUTE);
+        if (user == null) {
+            user = "anonymous";
+        }
+        String body = body(req.getContentAsByteArray(), req.getCharacterEncoding(), req.getContentLengthLong());
+        log.info("REQUEST {} {} from {} | user: {}\nHeaders: {}\nBody:{}",
+                req.getMethod(),
+                req.getRequestURI(),
+                RequestLoggingSupport.describeClient(req),
+                user,
+                headers(req),
+                pretty(body));
+    }
+
+    private void logResponse(BodyCapture res) {
+        int status = res.getStatus();
+        String body = body(res.captured(), res.getCharacterEncoding(), res.total());
+        if (status >= 400) {
+            log.warn("RESPONSE Status: {}\nBody:{}", status, pretty(body));
+        } else {
+            log.info("RESPONSE Status: {}\nBody:{}", status, pretty(body));
+        }
+    }
+
+    /** The request headers as {Name=value, …}, with secret ones masked. */
+    static String headers(HttpServletRequest req) {
+        Map<String, String> shown = new LinkedHashMap<>();
+        for (String name : Collections.list(req.getHeaderNames())) {
+            String value = req.getHeader(name);
+            if (SECRET_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                value = "***";
+            }
+            shown.put(name, value);
+        }
+        return shown.toString();
+    }
+
+    /** Masked and, when it is complete JSON, indented on its own lines; otherwise the masked text as it is. */
+    static String pretty(String body) {
+        if (body.isEmpty()) {
+            return "";
+        }
+        String masked = mask(body);
+        try {
+            Object json = PRETTY.readValue(masked, Object.class);
+            return "\n" + PRETTY.writeValueAsString(json);
+        } catch (Exception notJson) {
+            return "\n" + masked;
         }
     }
 
@@ -90,9 +152,12 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
         }
         int len = Math.min(bytes.length, MAX);
         String text = new String(bytes, 0, len, encoding == null ? StandardCharsets.UTF_8 : charset(encoding));
-        String oneLine = text.replaceAll("\\s*\\n\\s*", " ").trim();
+        String trimmed = text.trim();
         long size = Math.max(total, bytes.length);
-        return size > MAX ? oneLine + " …(" + size + " bytes)" : oneLine;
+        if (size > MAX) {
+            return trimmed + " …(" + size + " bytes)";
+        }
+        return trimmed;
     }
 
     private static Charset charset(String encoding) {
@@ -107,18 +172,15 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
         return SECRETS.matcher(json).replaceAll("$1\"***\"");
     }
 
-    /**
-     * Passes the body straight through to the client and keeps a copy of at most {@link #MAX} bytes of what is written
-     * while the status is 400 or more (the status is set before the body is written).
-     */
-    static final class ErrorBodyCapture extends HttpServletResponseWrapper {
+    /** Passes the body straight through to the client and keeps a copy of at most {@link #MAX} bytes for the log. */
+    static final class BodyCapture extends HttpServletResponseWrapper {
 
         private final ByteArrayOutputStream copy = new ByteArrayOutputStream();
         private long total;
         private ServletOutputStream stream;
         private PrintWriter writer;
 
-        ErrorBodyCapture(HttpServletResponse response) {
+        BodyCapture(HttpServletResponse response) {
             super(response);
         }
 
@@ -131,9 +193,6 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
         }
 
         private void keep(byte[] b, int off, int len) {
-            if (getStatus() < 400) {
-                return;
-            }
             total += len;
             int room = MAX - copy.size();
             if (room > 0) {
