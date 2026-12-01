@@ -56,7 +56,7 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
 
     private static final int MAX = 4096;
     private static final ObjectMapper PRETTY = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
-    private static final Set<String> SECRET_HEADERS = Set.of("authorization", "cookie", "set-cookie", "x-internal-key", "x-api-key", "proxy-authorization");
+    private static final Set<String> SECRET_HEADERS = Set.of("authorization", "cookie", "set-cookie", "x-internal-key", "x-api-key", "x-xsrf-token", "x-csrf-token", "proxy-authorization");
     /** A JSON key containing a secret-looking fragment, then its string or number value. */
     private static final Pattern SECRETS = Pattern.compile(
             "(\"[^\"]*(?:pass|pin|token|otp|code|secret|card|pan|cvv|authorization|idnumber|id_number|apikey|api_key|authkey|privatekey|webhookkey|accountnumber|account_number|account_no|nuban)[^\"]*\"\\s*:\\s*)"
@@ -99,24 +99,42 @@ public class BodyLoggingFilter extends OncePerRequestFilter {
         if (user == null) {
             user = "anonymous";
         }
-        String body = body(req.getContentAsByteArray(), req.getCharacterEncoding(), req.getContentLengthLong());
+        String body = "";
+        if (isText(req.getContentType())) {
+            body = pretty(body(req.getContentAsByteArray(), req.getCharacterEncoding(), req.getContentLengthLong()));
+        }
         log.info("REQUEST {} {} from {} | user: {}\nHeaders: {}\nBody:{}",
                 req.getMethod(),
                 req.getRequestURI(),
                 RequestLoggingSupport.describeClient(req),
                 user,
                 headers(req),
-                pretty(body));
+                body);
     }
 
     private void logResponse(BodyCapture res) {
         int status = res.getStatus();
-        String body = body(res.captured(), res.getCharacterEncoding(), res.total());
-        if (status >= 400) {
-            log.warn("RESPONSE Status: {}\nBody:{}", status, pretty(body));
+        String body;
+        if (isText(res.getContentType())) {
+            body = pretty(body(res.captured(), res.getCharacterEncoding(), res.total()));
         } else {
-            log.info("RESPONSE Status: {}\nBody:{}", status, pretty(body));
+            // A PDF, a spreadsheet or an image: its bytes would only fill the log with noise.
+            body = "\n(" + res.getContentType() + ", " + res.total() + " bytes, not logged)";
         }
+        if (status >= 400) {
+            log.warn("RESPONSE Status: {}\nBody:{}", status, body);
+        } else {
+            log.info("RESPONSE Status: {}\nBody:{}", status, body);
+        }
+    }
+
+    /** JSON, text or no body at all: worth logging. Anything else (PDF, Excel, images) is not. */
+    static boolean isText(String contentType) {
+        if (contentType == null) {
+            return true;
+        }
+        String type = contentType.toLowerCase(Locale.ROOT);
+        return type.contains("json") || type.startsWith("text/") || type.contains("/xml") || type.contains("+xml") || type.contains("x-www-form-urlencoded");
     }
 
     /** The request headers as {Name=value, …}, with secret ones masked. */

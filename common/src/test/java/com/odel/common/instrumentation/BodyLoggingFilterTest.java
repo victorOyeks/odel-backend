@@ -47,4 +47,14 @@ class BodyLoggingFilterTest {
         assertThat(BodyLoggingFilter.pretty("name=Adeola")).isEqualTo("\nname=Adeola");
         assertThat(BodyLoggingFilter.pretty("")).isEmpty();
     }
+
+    @Test
+    void onlyJsonAndTextBodiesAreLogged() {
+        assertThat(BodyLoggingFilter.isText("application/json;charset=UTF-8")).isTrue();
+        assertThat(BodyLoggingFilter.isText("text/plain")).isTrue();
+        assertThat(BodyLoggingFilter.isText(null)).isTrue();
+        assertThat(BodyLoggingFilter.isText("application/pdf")).isFalse();
+        assertThat(BodyLoggingFilter.isText("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).isFalse();
+        assertThat(BodyLoggingFilter.isText("image/jpeg")).isFalse();
+    }
 }
