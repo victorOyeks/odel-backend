@@ -80,11 +80,12 @@ public class WelcomeWorker {
             Instant now = clock.instant();
             for (Map.Entry<UUID, List<WelcomeRepository.Open>> entry : byTenant.entrySet()) {
                 // One university that cannot be served (deleted, or a lookup failing) must not hold up every other university's emails:
-                // its deliveries stay PENDING and are tried again on the next tick.
+                // its deliveries stay PENDING, go to the back of the queue and are tried again later.
                 try {
                     TenantContext.runAs(entry.getKey(), () -> dispatchTenant(entry.getKey(), entry.getValue(), now));
                 } catch (Exception e) {
                     log.warn("Welcome worker: university {} skipped this round: {}", entry.getKey(), e.getMessage());
+                    repo.setStatus(backOfQueue(entry.getValue(), "PENDING", now));
                 }
             }
             return open.size();
@@ -141,6 +142,7 @@ public class WelcomeWorker {
                     TenantContext.runAs(entry.getKey(), () -> syncTenant(entry.getValue(), now));
                 } catch (Exception e) {
                     log.warn("Welcome worker: university {} not synced this round: {}", entry.getKey(), e.getMessage());
+                    repo.setStatus(backOfQueue(entry.getValue(), "QUEUED", now));
                 }
             }
         });
@@ -170,6 +172,15 @@ public class WelcomeWorker {
             Instant now = clock.instant();
             for (WelcomeRepository.Due due : repo.remindersDue(now)) repo.startReminder(due.tenantId(), due.id(), now);
         });
+    }
+
+    /** The same status with a new time, so these deliveries are picked after everyone else's next round. */
+    private static List<Object[]> backOfQueue(List<WelcomeRepository.Open> deliveries, String status, Instant now) {
+        List<Object[]> updates = new ArrayList<>();
+        for (WelcomeRepository.Open delivery : deliveries) {
+            updates.add(new Object[]{status, null, null, Timestamp.from(now), delivery.id()});
+        }
+        return updates;
     }
 
     private static String cut(String s) {
