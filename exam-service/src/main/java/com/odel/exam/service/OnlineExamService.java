@@ -495,8 +495,11 @@ public class OnlineExamService {
             row.setUpdatedAt(now);
             sittings.save(row);
             event(row, reason.equals("SUBMITTED") ? "SUBMITTED" : "AUTO_SUBMITTED", submitLabel(reason), now);
+            // Flags are raised by the submission, so they come just after it on the timeline
+            // (the same timestamp would leave their order to chance).
+            Instant flaggedAt = now.plusMillis(1);
             for (Flag flag : flags) {
-                event(row, "FLAGGED", flag.label(), now);
+                event(row, "FLAGGED", flag.label(), flaggedAt);
             }
             return row;
         });
