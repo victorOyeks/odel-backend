@@ -124,16 +124,29 @@ public class SessionService {
         return both && sems.stream().anyMatch(x -> x.getRegOpensOn() != null);
     }
 
-    /** The window students will meet next: "2 Feb – 16 Feb 2027"; "Closed" once past; "Not set". */
+    /** The window students will meet next: "2 Feb – 16 Feb 2027" ("1 Dec 2026 – 11 Dec 2027" across two years); "Closed" once past; "Not set". */
     String registrationLabel(List<Semester> sems) {
         LocalDate today = today();
-        List<Semester> withWindow = sems.stream().filter(x -> x.getRegOpensOn() != null).toList();
-        if (withWindow.isEmpty()) return "Not set";
-        for (Semester x : withWindow) {
-            LocalDate end = x.getLateRegClosesOn() != null ? x.getLateRegClosesOn() : x.getRegClosesOn();
-            if (!end.isBefore(today)) return SessionDates.DAY.format(x.getRegOpensOn()).replaceAll(" \\d{4}$", "") + " – " + SessionDates.DAY.format(x.getRegClosesOn());
+        List<Semester> withWindow = sems.stream().filter(semester -> semester.getRegOpensOn() != null).toList();
+        if (withWindow.isEmpty()) {
+            return "Not set";
+        }
+        for (Semester semester : withWindow) {
+            LocalDate end = semester.getLateRegClosesOn() != null ? semester.getLateRegClosesOn() : semester.getRegClosesOn();
+            if (!end.isBefore(today)) {
+                return windowLabel(semester.getRegOpensOn(), semester.getRegClosesOn());
+            }
         }
         return "Closed";
+    }
+
+    /** "2 Feb – 16 Feb 2027": the opening day keeps its year only when the window runs into another year. */
+    private static String windowLabel(LocalDate opens, LocalDate closes) {
+        String from = SessionDates.DAY.format(opens);
+        if (opens.getYear() == closes.getYear()) {
+            from = from.replaceAll(" \\d{4}$", "");
+        }
+        return from + " – " + SessionDates.DAY.format(closes);
     }
 
     /** "registration 2–16 Feb" for the checklist. */
