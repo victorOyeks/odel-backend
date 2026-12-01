@@ -37,9 +37,11 @@ public class PlatformTicketController {
     public TicketPage queue(CurrentUserArg.Holder cu,
                             @RequestParam(required = false) String status,
                             @RequestParam(required = false) String q,
+                            @RequestParam(defaultValue = "false") boolean mine,
+                            @RequestParam(defaultValue = "false") boolean overdue,
                             @RequestParam(defaultValue = "0") int page,
                             @RequestParam(defaultValue = "25") int size) {
-        return queries.platformQueue(platformCaller(cu), status, q, page, size);
+        return queries.platformQueue(platformCaller(cu), status, q, mine, overdue, page, size);
     }
 
     @GetMapping("/tickets/{id}")

@@ -171,10 +171,11 @@ public class TicketQueries {
     // ------------------------------------------------------------------ the platform team, across universities
 
     /**
-     * Tickets at the platform team of every university (TQ-05). The tenant filter cannot span universities, so this one list is
-     * read with plain SQL; opening a ticket then works inside its own university.
+     * Tickets at the platform team of every university (TQ-05), with the same filters and counts as a university's queue (mine: assigned
+     * to the caller; overdue: the clock ran out). The tenant filter cannot span universities, so this one list is read with plain SQL;
+     * opening a ticket then works inside its own university.
      */
-    public TicketPage platformQueue(Caller caller, String status, String q, int page, int size) {
+    public TicketPage platformQueue(Caller caller, String status, String q, boolean mine, boolean overdue, int page, int size) {
         if (!caller.isProvider()) {
             throw ApiException.forbidden();
         }
@@ -184,20 +185,27 @@ public class TicketQueries {
             statusNames[i] = statuses.get(i).name();
         }
         String search = like(q);
+        Timestamp now = Timestamp.from(clock.instant());
         PageRequest request = pageRequest(page, size);
-        List<Ticket> found = jdbc.query("""
-                select * from tickets where level = 'PROVIDER' and status = any (?)
+        String where = """
+                where level = 'PROVIDER' and status = any (?)
                   and (lower(subject) like ? or lower(raised_by_name) like ? or 'tk-' || number like ?)
-                order by due_at limit ? offset ?""",
-                TicketQueries::ticketFromRow, statusNames, search, search, search, request.getPageSize(), request.getOffset());
-        Long total = jdbc.queryForObject("""
-                select count(*) from tickets where level = 'PROVIDER' and status = any (?)
-                  and (lower(subject) like ? or lower(raised_by_name) like ? or 'tk-' || number like ?)""",
-                Long.class, statusNames, search, search, search);
+                  and (? = false or assigned_to_id = ?)
+                  and (? = false or (status = 'OPEN' and due_at <= ?))""";
+        List<Ticket> found = jdbc.query("select * from tickets " + where + " order by due_at limit ? offset ?",
+                TicketQueries::ticketFromRow,
+                statusNames, search, search, search, mine, caller.userId(), overdue, now, request.getPageSize(), request.getOffset());
+        Long total = jdbc.queryForObject("select count(*) from tickets " + where, Long.class,
+                statusNames, search, search, search, mine, caller.userId(), overdue, now);
         List<TicketRow> items = new ArrayList<>();
         for (Ticket ticket : found) {
             items.add(views.row(ticket, false, true));
         }
+        return new TicketPage(items, request.getPageNumber(), request.getPageSize(), total, platformCounts(caller, now));
+    }
+
+    /** The platform queue's chips: per status, overdue, and assigned to the caller (open tickets). */
+    private Map<String, Long> platformCounts(Caller caller, Timestamp now) {
         Map<String, Long> counts = new LinkedHashMap<>();
         counts.put("open", 0L);
         counts.put("waiting", 0L);
@@ -207,9 +215,12 @@ public class TicketQueries {
             counts.put(row.getString("status").toLowerCase(Locale.ROOT), row.getLong("n"));
         });
         Long overdue = jdbc.queryForObject("select count(*) from tickets where level = 'PROVIDER' and status = 'OPEN' and due_at <= ?",
-                Long.class, Timestamp.from(clock.instant()));
+                Long.class, now);
+        Long mine = jdbc.queryForObject("select count(*) from tickets where level = 'PROVIDER' and status <> 'CLOSED' and assigned_to_id = ?",
+                Long.class, caller.userId());
         counts.put("overdue", overdue);
-        return new TicketPage(items, request.getPageNumber(), request.getPageSize(), total, counts);
+        counts.put("mine", mine);
+        return counts;
     }
 
     /** The university a ticket belongs to, for a platform-team call (only tickets at the platform team); else 404. */
