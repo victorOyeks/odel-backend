@@ -292,11 +292,30 @@ public class IssueService {
 
     // ------------------------------------------------------------------ views and messages
 
+    /** "Centre coordinator" for the stored CENTRE_COORDINATOR (people read the history, not role codes). */
+    private static String roleLabel(String roleName) {
+        if (roleName == null) {
+            return null;
+        }
+        for (Role role : Role.values()) {
+            if (role.name().equals(roleName)) {
+                return role.label();
+            }
+        }
+        return roleName;
+    }
+
     private IssueDetail detail(CurrentUser cu, CentreIssue issue) {
         List<IssueHistory> history = new ArrayList<>();
         for (CentreIssueUpdate update : updates.forIssue(issue.getId())) {
-            history.add(new IssueHistory(update.getAt(), update.getByName(), update.getByRole(), update.getStatusFrom(), update.getStatusTo(),
-                    update.getAssignedTo(), update.getNote()));
+            history.add(new IssueHistory(
+                    update.getAt(),
+                    update.getByName(),
+                    roleLabel(update.getByRole()),
+                    update.getStatusFrom(),
+                    update.getStatusTo(),
+                    update.getAssignedTo(),
+                    update.getNote()));
         }
         Role role = cu.activeRole();
         boolean canUpdate = role == Role.CENTRE_COORDINATOR || (role != null && REPLY_ALL.contains(role));
