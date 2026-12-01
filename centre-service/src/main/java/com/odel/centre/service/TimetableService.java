@@ -82,7 +82,7 @@ public class TimetableService {
 
     /** CT-01: the week (Monday to Sunday) holding weekOf, or this week. */
     public Timetable week(CurrentUser cu, UUID centreId, LocalDate weekOf) {
-        CentreRef centre = access.centre(cu, centreId, What.READ);
+        CentreRef centre = centreToRead(cu, centreId);
         LocalDate day = weekOf == null ? Labels.date(clock.instant()) : weekOf;
         LocalDate monday = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         Instant from = Labels.at(monday, LocalTime.MIDNIGHT);
@@ -107,6 +107,14 @@ public class TimetableService {
         String label = Labels.day(monday) + " – " + Labels.day(monday.plusDays(6));
         boolean canBook = cu.activeRole() == Role.CENTRE_COORDINATOR || cu.activeRole() == Role.ODEL_ADMIN;
         return new Timetable(new Ref(centre.id(), centre.name()), monday, monday.plusDays(6), label, monday.minusDays(7), monday.plusDays(7), rooms, canBook);
+    }
+
+    /** The exam officer reads every centre's timetable (rooms for exams); everyone else as on any centre page. */
+    private CentreRef centreToRead(CurrentUser cu, UUID centreId) {
+        if (cu.activeRole() != Role.EXAM_OFFICER) {
+            return access.centre(cu, centreId, What.READ);
+        }
+        return access.find(centreId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "not_found", "We could not find that study centre."));
     }
 
     /** CT-02: book a room once, or weekly for up to 12 weeks (all or nothing: one clash refuses the whole series). */
