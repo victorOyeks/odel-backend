@@ -41,8 +41,8 @@ public final class Aggregator {
         LocalDate semStart = sem == null ? null : sem.startsOn();
         int week = week(semStart, today);
 
-        // ---- who is counted, where
-        List<StudentRef> roster = s.roster().stream().filter(r -> !"SUSPENDED".equals(r.status())).toList();
+        // ---- who is counted, where: current students only (a suspended student or a graduate is not in this semester's numbers)
+        List<StudentRef> roster = s.roster().stream().filter(student -> isCurrentStudent(student)).toList();
         Map<UUID, RegistrationRow> reg = new HashMap<>();
         for (RegistrationRow r : s.registrations()) if (r.studentId() != null) reg.put(r.studentId(), r);
         Map<UUID, UUID> centreOf = new HashMap<>();
@@ -361,5 +361,10 @@ public final class Aggregator {
 
     public static String label(SemesterItem s) {
         return s.sessionName() + " · " + ordinal(s.number()) + " semester";
+    }
+
+    /** Suspended students and graduates (B11) are left out of the dashboards: they are not studying this semester. */
+    private static boolean isCurrentStudent(StudentRef student) {
+        return !"SUSPENDED".equals(student.status()) && !"GRADUATED".equals(student.status());
     }
 }
