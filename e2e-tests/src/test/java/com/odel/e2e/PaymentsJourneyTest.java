@@ -362,6 +362,13 @@ class PaymentsJourneyTest {
     @Test
     @Order(4)
     void secondSemesterWebhookAfterTheBrowserReturns() throws Exception {
+        // The 2nd semester's fee waits until the director opens that semester (B11; owner, 1 Dec 2026).
+        JsonNode notYet = start(adeola, Map.of("method", "CARD", "semesterId", sem2), 404);
+        assertThat(notYet.get("error").asText()).isEqualTo("semester_not_open");
+        assertThat(notYet.get("message").asText()).contains("not due yet");
+        // Dev helper: mark it opened without closing the 1st semester first.
+        ok(ngoziB.post("/api/v1/dev/academic/semesters/" + sem2 + "/mark-opened", Map.of()), 200);
+
         JsonNode f2 = feeFor(adeola, sem2);
         assertThat(f2.get("label").asText()).isEqualTo("2026/2027 · 2nd semester");
         assertThat(f2.get("status").asText()).isEqualTo("NOT_PAID");
