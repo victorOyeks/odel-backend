@@ -105,6 +105,16 @@ class CloseChecklistTest {
         assertThat(item.count()).isEqualTo(4);
         assertThat(item.list()).extracting(CheckEntry::label)
                 .containsExactly("Late registration requests", "Course change requests", "Result change requests");
+        assertThat(item.link()).as("the first kind waiting").isEqualTo("/staff/registration/approvals");
+    }
+
+    @Test
+    void onlyAResultChangeWaitingLinksToResultChangeRequests() {
+        CloseChecklist.Facts facts = new CloseChecklist.Facts(semesterId, null, registration(0, 0, 0), results("PUBLISHED", 1, List.of(), List.of()),
+                ready().exams(), ready().unsynced(), ready().live(), ready().tutorials(), today);
+        CheckItem item = item(CloseChecklist.items(facts), "approvals");
+        assertThat(item.state()).isEqualTo(CloseChecklist.BLOCKING);
+        assertThat(item.link()).isEqualTo("/staff/results/changes");
     }
 
     @Test

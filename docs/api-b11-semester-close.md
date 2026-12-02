@@ -29,7 +29,10 @@ next session:  dates → copy review → promotion preview → start          (u
 ## States
 
 - A **semester** is `OPEN` until the director closes it, then `CLOSED` (with `closedAt`, `closedByName`). The 1st closes before the 2nd; only
-  the active session's semesters close. Sessions list (`GET /academic/sessions`) now shows each semester's `status`, `closedAt`, `closedByName`.
+  the active session's semesters close. Sessions list (`GET /academic/sessions`) now shows each semester's `status`, `closedAt`, `closedByName`
+  and `opened` (the 1st always; the 2nd once the director opened it, so the web shows "Not started" until then though its `status` is `OPEN`).
+- The `approvals` item's `link` is the first kind waiting: `/staff/registration/approvals` for late registration or course change
+  requests, else `/staff/results/changes` when only result change requests wait.
 - A **session** is `DRAFT`, `ACTIVE` or `ARCHIVED` (unchanged). The next session is a `DRAFT` until it starts; then it is `ACTIVE` and the
   previous one `ARCHIVED`. An archived session is read-only: `PUT /academic/sessions/{id}` → `409 archived` "2026/2027 is archived and read-only."
 - A **student** may now be `GRADUATED` (student-service): she signs in, keeps her results and statements, cannot register, and her card says so.

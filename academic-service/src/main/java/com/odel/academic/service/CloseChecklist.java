@@ -198,7 +198,15 @@ public final class CloseChecklist {
             return new CheckItem("approvals", DONE, 0, title, "Nothing is waiting for approval.", link, List.of());
         }
         String message = plural(total, "request is", "requests are") + " still waiting for a decision. Decide them before closing.";
-        return new CheckItem("approvals", BLOCKING, total, title, message, link, entries);
+        return new CheckItem("approvals", BLOCKING, total, title, message, approvalsLink(late + changes), entries);
+    }
+
+    /** "Fix this" opens the first kind that is waiting: registration requests, else Results → Change requests. */
+    static String approvalsLink(int registrationRequests) {
+        if (registrationRequests > 0) {
+            return "/staff/registration/approvals";
+        }
+        return "/staff/results/changes";
     }
 
     // ---------------------------------------------------------------- warnings

@@ -142,6 +142,7 @@ public class CentreService {
         String name = in.name().trim();
         rooms.findByCentreAndName(c.getId(), name).filter(x -> !x.getId().equals(r.getId())).ifPresent(x ->
                 StructureService.nameTaken("a room called " + name + " at " + c.getName()));
+        boolean turnOnCbt = startsRunningCbt(c.isRunsCbt(), in.computers(), r.getId(), rooms.findByCentreId(c.getId()));
         if (isNew) { r.setId(UUID.randomUUID()); r.setCentreId(c.getId()); r.setCreatedAt(clock.instant()); }
         r.setName(name);
         r.setSeats(in.seats());
@@ -149,7 +150,35 @@ public class CentreService {
         rooms.saveAndFlush(r);
         audit.record(new AuditService.Entry(TenantContext.require(), actor, isNew ? "ROOM_CREATED" : "ROOM_UPDATED", "room", r.getId(),
                 (isNew ? "Added " : "Edited ") + name + " at " + c.getName() + " (" + r.getSeats() + " seats, " + r.getComputers() + " computers)", null, null));
+        if (turnOnCbt) {
+            turnOnCbt(c, name, actor);
+        }
         return new RoomView(r.getId(), r.getName(), r.getSeats(), r.getComputers());
+    }
+
+    /**
+     * A centre's first room with computers turns "Runs CBT" on: a new centre is saved with it off (it has no computers yet),
+     * and an admin who adds an exam room means the centre to take computer-based exams. Once a centre has a room with
+     * computers, the switch is the admin's alone (turning it off stays off when more rooms are added).
+     */
+    static boolean startsRunningCbt(boolean runsCbt, int computers, UUID roomId, List<Room> centreRooms) {
+        if (runsCbt || computers <= 0) {
+            return false;
+        }
+        for (Room other : centreRooms) {
+            if (!other.getId().equals(roomId) && other.getComputers() > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void turnOnCbt(Centre centre, String roomName, AuditService.Actor actor) {
+        centre.setRunsCbt(true);
+        centre.setUpdatedAt(clock.instant());
+        centres.saveAndFlush(centre);
+        audit.record(new AuditService.Entry(TenantContext.require(), actor, "CENTRE_UPDATED", "centre", centre.getId(),
+                "Edited the study centre " + centre.getName() + " · Runs CBT: on (" + roomName + " is its first room with computers)", null, null));
     }
 
     @Transactional

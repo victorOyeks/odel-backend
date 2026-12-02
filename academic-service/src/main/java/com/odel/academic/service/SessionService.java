@@ -116,7 +116,13 @@ public class SessionService {
                 registration,
                 semester.getStatus().name(),
                 semester.getClosedAt(),
-                semester.getClosedByName());
+                semester.getClosedByName(),
+                opened(semester));
+    }
+
+    /** The 1st semester opens with its session; the 2nd only when the director opens it (as SemesterDirectory's payment rule). */
+    static boolean opened(Semester semester) {
+        return semester.getNumber() == 1 || semester.getOpenedAt() != null;
     }
 
     static boolean complete(List<Semester> sems) {

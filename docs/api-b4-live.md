@@ -263,6 +263,8 @@ once). Names are matched: the trailing `YY/NNNN` (also `YY-NNNN`, `YY NNNN`) is 
 end of their matric number; exactly one → matched. No number, a number nobody has, or the lecturer's own name → **name to check**
 (the lecturer's own name is set aside as host). Two names matched to one student add up. Personal Gmail gives no participant report:
 after 24 hours the status is `NOT_AVAILABLE` "Meet gave no attendance for this class. Upload the participant list from Meet, Teams or Zoom."
+A pasted link (Zoom, Teams) is `NOT_AVAILABLE` from the first check after the class, with the label "This class used a pasted link. Upload the
+participant list (CSV) from the meeting; then change any student by hand if you need to." (never a Meet message).
 
 ### `GET /live/classes/{id}/attendance?status=ALL|PRESENT|ABSENT|CHANGED|LATE&centreId=&q=` (LC-06)
 ```json

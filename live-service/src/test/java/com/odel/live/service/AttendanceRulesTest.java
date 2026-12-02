@@ -1,6 +1,7 @@
 package com.odel.live.service;
 
 import com.odel.live.entity.Attendance;
+import com.odel.live.entity.Series;
 import com.odel.live.service.Intervals.Span;
 import org.junit.jupiter.api.Test;
 
@@ -47,5 +48,16 @@ class AttendanceRulesTest {
         assertThat(AttendanceService.late(start.plusSeconds(600), start)).isFalse();
         assertThat(AttendanceService.late(start.plusSeconds(601), start)).isTrue();
         assertThat(AttendanceService.late(null, start)).isFalse();
+    }
+
+    @Test
+    void noAttendanceSpeaksOfMeetOnlyForAMeetClass() {
+        Series meet = new Series();
+        meet.setMode(Series.Mode.GOOGLE_MEET);
+        Series pasted = new Series();
+        pasted.setMode(Series.Mode.LINK);
+        assertThat(Views.notAvailableLabel(meet)).startsWith("Meet gave no attendance");
+        assertThat(Views.notAvailableLabel(pasted)).doesNotContain("Meet").doesNotContain("Google")
+                .isEqualTo("This class used a pasted link. Upload the participant list (CSV) from the meeting; then change any student by hand if you need to.");
     }
 }

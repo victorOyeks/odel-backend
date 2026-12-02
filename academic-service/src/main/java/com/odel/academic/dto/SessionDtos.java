@@ -13,7 +13,10 @@ public final class SessionDtos {
 
     public record RegistrationView(LocalDate opensOn, LocalDate closesOn, LocalDate lateClosesOn) {}
 
-    /** status OPEN or CLOSED; closedAt and closedByName once the director closed it (B11). */
+    /**
+     * status OPEN or CLOSED; closedAt and closedByName once the director closed it (B11). opened: the 1st semester always,
+     * the 2nd once the director opened it (until then it has not started, though its status is OPEN).
+     */
     public record SemesterView(
             UUID id,
             int number,
@@ -23,7 +26,8 @@ public final class SessionDtos {
             RegistrationView registration,
             String status,
             Instant closedAt,
-            String closedByName) {}
+            String closedByName,
+            boolean opened) {}
 
     public record SessionView(UUID id, String name, String status, LocalDate startsOn, LocalDate endsOn, boolean current,
                               List<SemesterView> semesters, String semestersLabel, String registrationLabel, boolean complete) {}

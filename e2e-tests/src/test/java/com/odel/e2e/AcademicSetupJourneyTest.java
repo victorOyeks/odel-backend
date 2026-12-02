@@ -296,6 +296,7 @@ class AcademicSetupJourneyTest {
         JsonNode centre = ok(admin.get("/api/v1/academic/centres/" + centreId), 200);
         assertThat(centre.get("seats").asInt()).isEqualTo(30);
         assertThat(centre.at("/roomsList/0/name").asText()).isEqualTo("Room 1");
+        assertThat(centre.get("runsCbt").asBoolean()).as("its first room with computers turns Runs CBT on").isTrue();
         assertThat(step("CENTRES").get("status").asText()).isEqualTo("DONE");
         // Session, structure and centres done: the import step opens.
         assertThat(step("IMPORT").get("status").asText()).isEqualTo("NOT_STARTED");

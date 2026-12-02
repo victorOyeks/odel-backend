@@ -93,18 +93,26 @@ public class Views {
         return c.cancelled() ? new Cancelled(c.getCancelledAt(), c.getCancelledByName(), c.getCancelMessage(), c.getToldCount()) : null;
     }
 
-    public AttendanceSummary attendanceSummary(LiveClass c, List<Attendance> rows, List<Participant> names) {
+    public AttendanceSummary attendanceSummary(LiveClass c, Series s, List<Attendance> rows, List<Participant> names) {
         int present = (int) rows.stream().filter(a -> a.getStatus() == Attendance.Status.PRESENT).count();
         int total = rows.size();
         int toCheck = (int) names.stream().filter(p -> p.getMatchState() == Participant.MatchState.UNMATCHED).count();
         String label = switch (c.getAttendanceStatus()) {
             case READY -> "Present (" + props.presentMinutes() + " minutes or more) " + present + " of " + total + (total == 0 ? "" : ", " + Math.round(100.0 * present / total) + "%");
             case COLLECTING -> "Collecting from Meet";
-            case NOT_AVAILABLE -> "Meet gave no attendance for this class. Upload the participant list from Meet, Teams or Zoom.";
+            case NOT_AVAILABLE -> notAvailableLabel(s);
             case NONE -> c.cancelled() ? "No attendance: the class was cancelled" : "After the class";
         };
         return new AttendanceSummary(c.getAttendanceStatus().name(), c.getAttendanceSource() == null ? null : c.getAttendanceSource().name(),
                 present, total - present, toCheck, total, label);
+    }
+
+    /** A pasted Zoom or Teams link never gives attendance by itself, so it does not speak of Meet. */
+    static String notAvailableLabel(Series s) {
+        if (s.getMode() == Series.Mode.GOOGLE_MEET) {
+            return "Meet gave no attendance for this class. Upload the participant list from Meet, Teams or Zoom.";
+        }
+        return "This class used a pasted link. Upload the participant list (CSV) from the meeting; then change any student by hand if you need to.";
     }
 
     public static String recordingLabel(LiveClass c) {
@@ -156,7 +164,7 @@ public class Views {
                 s.getLinkProvider() == null ? null : s.getLinkProvider().name(), s.getJoinUrl(), s.getLinkStatus().name(), s.getLinkError(),
                 s.getMode() == Series.Mode.GOOGLE_MEET ? s.getAccessType() : null, accessLabel(s),
                 c.getStatus().name(), st[0], st[1], canStart, canEdit, students, told, reminders(c), moved(c), cancelled(c),
-                attendanceSummary(c, rows, names), recording(c), message);
+                attendanceSummary(c, s, rows, names), recording(c), message);
     }
 
     // ---- students

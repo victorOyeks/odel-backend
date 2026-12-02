@@ -700,6 +700,7 @@ class LiveJourneyTest {
         c = ok(belloB.get("/api/v1/live/classes/" + class2), 200);
         assertThat(c.at("/recording/status").asText()).isEqualTo("NOT_FOUND");
         assertThat(c.at("/attendance/status").asText()).isEqualTo("NOT_AVAILABLE");
+        assertThat(c.at("/attendance/label").asText()).startsWith("Meet gave no attendance");
         assertThat(email(bello, "No recording for CSC 201", 20)).isNotNull();
         assertThat(ok(belloB.post("/api/v1/live/classes/" + class2 + "/recording/not-recorded", Map.of()), 200).at("/recording/status").asText()).isEqualTo("NOT_RECORDED");
         JsonNode recs = ok(adeola.get("/api/v1/live/me/recordings"), 200);
